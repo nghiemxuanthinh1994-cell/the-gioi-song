@@ -165,8 +165,31 @@ function drawBuilding(ctx, it, st) {
     }
   }
 }
+// Hiệu ứng lửa, khói, nổ (t = giờ animation)
+function flames(ctx, gx, gy, t, big) { const p = isoP(gx + .5, gy + .5); flamesAt(ctx, p[0], p[1], t, big, gx * 7 + gy); }
+function flamesAt(ctx, px, py, t, big, sd) {
+  const p = [px, py], gx = sd, gy = 1, n = big ? 7 : 4;
+  for (let i = 0; i < n; i++) {
+    const ph = (t * (1.6 + i * .25) + i * .37) % 1, x = p[0] + (hr(gx, gy, i + 3) - .5) * 38, y = p[1] - 6 - ph * (big ? 38 : 24), r = (big ? 9 : 6) * (1 - ph * .7);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(255,240,150,${.95 - ph * .6})`); g.addColorStop(.5, `rgba(255,120,30,${.8 - ph * .6})`); g.addColorStop(1, 'rgba(200,30,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  }
+  for (let i = 0; i < 3; i++) { const ph = (t * .5 + i * .33 + hr(gx, gy, 9)) % 1, x = p[0] + Math.sin(t + i) * 6, y = p[1] - 24 - ph * 46; ctx.fillStyle = `rgba(40,40,45,${.5 * (1 - ph)})`; ctx.beginPath(); ctx.arc(x, y, 6 + ph * 12, 0, 7); ctx.fill(); }
+}
+function blast(ctx, x, y, ph, R) {   // ph 0..1
+  if (ph < 0 || ph > 1) return; const r = R * (.25 + ph * .9), a = 1 - ph;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(255,255,220,${a})`); g.addColorStop(.3, `rgba(255,190,60,${a * .95})`); g.addColorStop(.7, `rgba(230,70,20,${a * .7})`); g.addColorStop(1, 'rgba(60,20,10,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = `rgba(255,230,170,${a * .8})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, 7); ctx.stroke();
+  for (let k = 0; k < 8; k++) { const ang = k * .785 + ph, d = r * (.8 + ph * 1.1); ctx.fillStyle = `rgba(255,200,90,${a})`; ctx.fillRect(x + Math.cos(ang) * d, y + Math.sin(ang) * d - ph * 10, 2.5, 2.5); }
+}
+function siteBar(ctx, it) {   // thanh tiến độ thi công trên đầu công trường
+  const p = isoP(it.gx + .5, it.gy + .5), w = 34, x = p[0] - w / 2, y = p[1] - 46, pr = Math.max(0, Math.min(1, it.prog));
+  ctx.fillStyle = '#000b'; ctx.fillRect(x - 1, y - 1, w + 2, 7); ctx.fillStyle = it.urg ? '#ffb347' : '#4fd1a1'; ctx.fillRect(x, y, w * pr, 5);
+  ctx.font = '700 7px "Segoe UI"'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; const s = Math.round(pr * 100) + '%' + (it.crew ? ' 👷' + it.crew : ''); ctx.strokeText(s, p[0], y - 2); ctx.fillText(s, p[0], y - 2);
+}
 function drawSite(ctx, it, st) {
-  { const k = it.prog < .34 ? 'site1' : it.prog < .67 ? 'site2' : 'site3'; if (BSPR[k]) { drawBSprite(ctx, { gx: it.gx, gy: it.gy, lv: 0 }, k); return; } }
+  { const k = it.prog < .34 ? 'site1' : it.prog < .67 ? 'site2' : 'site3'; if (BSPR[k]) { drawBSprite(ctx, { gx: it.gx, gy: it.gy, lv: 0 }, k); siteBar(ctx, it); return; } }
   const { gx, gy, ty } = it, H = (BH[ty] || 12) + 6, prog = Math.max(.04, Math.min(1, it.prog));
   diamond(ctx, gx, gy, '#a69072', .04);
   if (ty !== 'farm') {
@@ -240,7 +263,7 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     const n = Math.min(city.b[ty], 1500);
     for (let i = 0; i < n; i++) { const s = slot(lo, ty, i); if (s) { const rr = dmgR > 0 ? hr(s.gx, s.gy, 33) : 9; items.push({ k: 'b', ty, gx: s.gx, gy: s.gy, lv: s.lv, ruin: rr < dmgR ? (rr < dmgR * .35 ? 'fire' : 'ruin') : null }); occ.add(s.gx + s.gy * CN); } }
     let kq = 0;
-    for (const q of city.q) if (q.ty === ty) { const s = slot(lo, ty, city.b[ty] + kq++); if (s) { items.push({ k: 's', ty, gx: s.gx, gy: s.gy, prog: (W.day - q.from) / Math.max(1, q.fin - q.from) }); occ.add(s.gx + s.gy * CN); } }
+    for (const q of city.q) if (q.ty === ty) { const s = slot(lo, ty, city.b[ty] + kq++); if (s) { items.push({ k: 's', ty, gx: s.gx, gy: s.gy, prog: (W.day - q.from) / Math.max(1, q.fin - q.from), urg: q.urg, crew: q.crew }); occ.add(s.gx + s.gy * CN); } }
   }
   for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) {
     if (isRoad(x, y) || occ.has(x + y * CN)) continue; const r = hr(x, y, 9);
@@ -263,7 +286,7 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
   }
   items.sort((p, q) => (p.gx + p.gy) - (q.gx + q.gy));
   for (const it of items) {
-    if (it.k === 'b') drawBuilding(ctx, it, st); else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
+    if (it.k === 'b') { drawBuilding(ctx, it, st); if (it.ruin) { flames(ctx, it.gx, it.gy, t, it.ruin === 'fire'); const pb = (t * .45 + hr(it.gx, it.gy, 5) * 4) % 4, q2 = isoP(it.gx + .5, it.gy + .5); if (pb < .7) blast(ctx, q2[0] + (hr(it.gx, it.gy, 6) - .5) * 20, q2[1] - 16, pb / .7, it.ruin === 'fire' ? 30 : 22); } } else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
     else { const p = isoP(it.gx + .5, it.gy + .5), c = it.a.c; ctx.fillStyle = '#0004'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 3, 1.5, 0, 0, 7); ctx.fill(); ctx.fillStyle = `hsl(${c * 360},60%,62%)`; ctx.fillRect(p[0] - 1.5, p[1] - 6 - Math.abs(Math.sin(t * 8 + c * 20)) * 1.2, 3, 5); ctx.fillStyle = '#f2d2b0'; ctx.fillRect(p[0] - 1.2, p[1] - 8 - Math.abs(Math.sin(t * 8 + c * 20)) * 1.2, 2.4, 2.4); }
   }
   ctx.restore();
@@ -347,6 +370,8 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
     const ea = E.army(en); draw(null, -1, `rgb(${en.color.map(Math.round)})`, 150, ea);
     ctx.strokeStyle = '#ff5a4a99'; ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(frontX, h * .42); ctx.lineTo(frontX, h - 14); ctx.stroke(); ctx.setLineDash([]);
     for (let k = 0; k < 18; k++) { const px = frontX + (hr(k, Math.floor(t * 5), 1) - .5) * 110 * sc, py = h * .55 + hr(k, Math.floor(t * 5), 2) * h * .3; ctx.fillStyle = k % 2 ? '#ffd35a' : '#ff7a3a'; ctx.beginPath(); ctx.arc(px, py, 1.5 + hr(k, Math.floor(t * 5), 3) * 3, 0, 7); ctx.fill(); }
+    for (let k = 0; k < 5; k++) { const per = 2.4 + k * .55, ph = ((t + k * 1.3) % per) / .9, seedk = Math.floor((t + k * 1.3) / per); blast(ctx, frontX + (hr(seedk, k, 11) - .5) * 360 * sc, h * (.5 + hr(seedk, k, 12) * .32), ph, 38 * sc); }
+    for (let k = 0; k < 4; k++) { const fx = frontX + (k - 1.5) * 90 * sc + Math.sin(k * 7) * 30, fy = h * (.6 + .06 * k); flamesAt(ctx, fx, fy, t + k, true, k * 13); }
     ctx.font = `700 ${16 * sc}px "Segoe UI"`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4;
     const lab = `⚔️ Chiến tranh với ${en.name}`; ctx.strokeText(lab, w / 2, 56 * sc); ctx.fillText(lab, w / 2, 56 * sc);
     const sc2 = war.a === c.id ? war.score : -war.score, bw = 200 * sc, bx = w / 2 - bw / 2;

@@ -907,6 +907,23 @@ function army(c) {
   return { inf: Math.max(0, tr - cav), cav, art: s.w3 || 0, tank: s.w4 || 0, air: s.w5 || 0, msl: (s.w6 || 0) + (s.w7 || 0) + (s.w8 || 0) };
 }
 const MAXDRAFT = c => (c.tot ? c.tot.P * 0.03 + c.tot.Ba * 15 : 0);
+// Thêm nhân công: mỗi đội rút 25% thời gian còn lại, phí tăng dần (tối đa 4 đội)
+function crewCost(t, q) { return Math.round(bcost(t, q.ty) * .2 * ((q.crew || 0) + 1)); }
+function addCrew(W, c, t, qi) {
+  const q = t.q[qi]; if (!q || t.cid !== c.id) return 'Không có công trình này.'; if (!q.pub) return 'Chỉ thêm nhân công cho công trình nhà nước.';
+  if ((q.crew || 0) >= 4) return 'Đã đủ 4 đội nhân công.'; const left = q.fin - W.day; if (left <= 1) return 'Sắp xong rồi.';
+  const cost = crewCost(t, q); if (c.treasury < cost) return `Ngân khố không đủ ${cost}.`;
+  c.treasury -= cost; q.crew = (q.crew || 0) + 1; q.fin = W.day + Math.max(1, Math.ceil(left * .75)); return 'ok';
+}
+// Tổng động viên: trả giá gấp 4, tuyển ngay tới 20% trần quân (nghỉ 30 ngày)
+function mobilize(W, c) {
+  if (c.mobAt && W.day - c.mobAt < 30) return `Vừa động viên, cần nghỉ ${30 - (W.day - c.mobAt)} ngày.`;
+  const T = c.tot, tcap = (T.P * 0.03 + T.Ba * 15) * (c.draft == null ? 1 : c.draft), tc = 5 * (1 - eff(c, 'troopCost')) * 4;
+  if (c.troops >= tcap) return 'Quân số đã chạm trần. Hãy xây thêm doanh trại hoặc tăng mức nuôi quân.';
+  const n = Math.min(tcap - c.troops, tcap * .2 + 10, c.treasury / tc); if (n < 1) return 'Ngân khố không đủ để động viên.';
+  c.troops += n; c.treasury -= n * tc; c.mobAt = W.day; logEv(W, `📣 ${c.name} tổng động viên: +${Math.round(n)} quân (chi ${Math.round(n * tc)}).`, c.id, isP(W, c)); return 'ok';
+}
+const mobPreview = (W, c) => { const T = c.tot, tcap = (T.P * 0.03 + T.Ba * 15) * (c.draft == null ? 1 : c.draft), tc = 5 * (1 - eff(c, 'troopCost')) * 4, n = Math.max(0, Math.min(tcap - c.troops, tcap * .2 + 10, c.treasury / tc)); return { n: Math.floor(n), cost: Math.round(n * tc), wait: c.mobAt ? Math.max(0, 30 - (W.day - c.mobAt)) : 0 }; };
 function setDraft(c, v) { c.draft = clamp(v, 0, 1); return 'ok'; }
 function startRD(W, c, id, design) {
   const w = WP[id], a = A(c); if (!w || !DESIGNS[design]) return 'Không hợp lệ.';
@@ -1268,7 +1285,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

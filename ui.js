@@ -317,6 +317,7 @@ function pMil() {
   return `<h3>Lực lượng</h3>
   <div class="kpi"><div><small>Quân số</small><b>${fmt(c.troops)}</b></div><div><small>Trần quân số</small><b>${fmt(cap)}</b></div><div><small>Sức mạnh</small><b>${fmt(E.power(c, false))}</b></div></div>
   <div class="card"><div class="row"><span class="lbl">Nuôi quân</span><input type="range" min="0" max="100" step="5" value="${Math.round((c.draft == null ? 1 : c.draft) * 100)}" data-draft="1"><span class="val" id="dv">${Math.round((c.draft == null ? 1 : c.draft) * 100)}%</span></div>
+  ${c === P || W.god ? (() => { const m = E.mobPreview(W, c); return `<div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap"><button class="pri" data-a="mob" ${m.n < 1 || m.wait ? 'disabled' : ''}>📣 Tổng động viên</button><span class="pv" style="margin:0">${m.wait ? `nghỉ ${m.wait} ngày` : m.n < 1 ? 'đã chạm trần hoặc thiếu tiền' : `tuyển ngay +${m.n} quân, chi ${fmt(m.cost)} (giá gấp 4)`}</span></div>`; })() : ''}
   <div class="pv">Mức quân số muốn nuôi so với trần (${fmt(cap)}). Càng cao càng tốn quỹ Bộ Quốc phòng và ngân khố duy trì; kéo xuống để giải ngũ bớt.</div>
   <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${(() => { const a = E.army(c), nm = { inf: '🪖 Bộ binh', cav: '🐎 Kỵ binh', art: '💣 Pháo binh', tank: '🛡️ Xe tăng', air: '✈️ Không quân', msl: '🚀 Tên lửa' }; return Object.keys(nm).map(k => `<span class="tag" style="opacity:${a[k] ? 1 : .4}">${nm[k]} ${fmt(a[k])}</span>`).join(''); })()}</div>
   <div class="pv">Bộ binh và kỵ binh nuôi từ quân số (kỵ binh cần công nghệ Luyện thép); pháo binh, xe tăng, không quân, tên lửa là vũ khí chế tạo ở tab 💣 Vũ khí.</div></div>
@@ -384,7 +385,7 @@ function pCity() {
   <div class="kpi"><div><small>Dân số</small><b>${fmt(t.pop)}</b></div><div><small>Sức chứa nhà ở</small><b>${fmt(cap)}</b></div><div><small>Vốn tư nhân</small><b>${fmt(t.wealth)}</b></div></div>`;
   h += `<h3>Công trình</h3><table>${E.BKEYS.map(k => `<tr><td>${E.B[k].n} ${E.B[k].priv ? '<span class="tag">tư nhân</span>' : '<span class="tag">nhà nước</span>'}</td><td><b>${t.b[k]}</b></td><td>${mine ? `<button data-a="build" data-c="${t.id}" data-k="${k}" ${P.treasury < E.bcost(t, k) ? 'disabled' : ''}>Xây ${fmt(E.bcost(t, k))}</button>` : ''}</td></tr>`).join('')}</table>`;
   h += `<h3>Đang thi công (theo thời gian thật của game)</h3>`;
-  h += t.q.length ? t.q.map(q => { const tot = q.fin - q.from, left = Math.max(0, q.fin - W.day); return `<div class="row"><span class="lbl" style="width:130px">${E.B[q.ty].n} ${q.pub ? '🏛️' : '🏗️'}</span>${bar(tot - left, tot)}<span class="val" style="width:64px">còn ${Math.ceil(left)}d</span></div>`; }).join('') : '<p class="mut">Không có công trình nào.</p>';
+  h += t.q.length ? t.q.map((q, qi) => { const tot = q.fin - q.from, left = Math.max(0, q.fin - W.day), mine = t.cid === P.id && q.pub, can = mine && (q.crew || 0) < 4 && left > 1; return `<div class="row" style="flex-wrap:wrap"><span class="lbl" style="width:130px">${E.B[q.ty].n} ${q.pub ? '🏛️' : '🏗️'}${q.urg ? '⚡' : ''}</span>${bar(tot - left, tot)}<span class="val" style="width:98px">${Math.round((tot - left) / Math.max(1, tot) * 100)}% · còn ${Math.ceil(left)}d</span>${mine ? `<button data-a="crew" data-c="${t.id}" data-i="${qi}" ${can ? '' : 'disabled'} style="margin-left:6px">👷 ${q.crew || 0}/4${can ? ' +' + fmt(E.crewCost(t, q)) : ''}</button>` : ''}</div>`; }).join('') : '<p class="mut">Không có công trình nào.</p>';
   if (mine) h += `<p class="pv">Dân và doanh nghiệp tự xây theo nhu cầu (🏗️). Bạn có thể ra lệnh xây thêm từ ngân khố (🏛️).</p>`;
   else h += `<p class="pv">Thành phố nước ngoài — chỉ xem. Dùng tab Ngoại giao để giao thiệp.</p>`;
   return h;
@@ -422,6 +423,8 @@ $('#panel').addEventListener('click', ev => {
   else if (a === 'sort') sortK = d.k;
   else if (a === 'god') { msg(E.godPower(W, P.id, d.w)); vbSig = ''; }
   else if (a === 'send') { const to = $('#decTo').value, tx = $('#decTx').value.trim(); decTo = to; if (!tx) { toast('Hãy soạn nội dung công văn.'); } else { const q = E.quote(W, P, to, tx); if (!q) { const r = E.decree(W, P, to, tx); decDraft = ''; toast(r.reply.split(String.fromCharCode(10))[0]); } else { pend = { to, tx, q }; decDraft = tx; } renderPanel(true); } }
+  else if (a === 'crew') { const t0 = P.treasury, r = E.addCrew(W, P, W.cities[+d.c], +d.i); if (r === 'ok') toast('Đã thêm đội nhân công, công trình xong sớm hơn.' + spent(t0)); else msg(r); renderPanel(true); }
+  else if (a === 'mob') { const t0 = P.treasury, r = E.mobilize(W, P); if (r === 'ok') toast('Tổng động viên thành công.' + spent(t0)); else msg(r); renderPanel(true); }
   else if (a === 'approve' && pend) { const t0 = P.treasury, r = E.decree(W, P, pend.to, pend.tx); pend = null; decDraft = ''; toast(r.reply.split(String.fromCharCode(10))[0] + spent(t0)); renderPanel(true); }
   else if (a === 'reject') { pend = null; renderPanel(true); }
   else if (a === 'advise') { renderPanel(true); }
