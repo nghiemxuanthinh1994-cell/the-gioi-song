@@ -574,10 +574,13 @@ function garrison(W, c, t) { const P = c.tot ? c.tot.P : 1; return c.troops * (1
 function warOf(W, a, b) { return W.wars.find(w => (w.a === a && w.b === b) || (w.a === b && w.b === a)); }
 function warInit(w) { if (!w.fr) { w.fr = []; w.rep = []; w.cool = {}; w.loss = { a: { tr: 0, wp: {} }, b: { tr: 0, wp: {} } }; } }
 function warRep(W, w, txt, big) { w.rep.unshift({ d: W.day, t: txt }); if (w.rep.length > 14) w.rep.pop(); if (big) { const a = W.countries[w.a], b = W.countries[w.b]; logEv(W, txt, w.a, isP(W, a) || isP(W, b)); } }
-function weaponLoss(W, c, share, rate, lossMod, rec) {
+const NAVAL = ['w10', 'w11'];   // chỉ vũ khí đánh dưới nước/trên biển tham gia mặt trận biển
+const navPow = c => { const a = A(c); let p = 0; for (const id of NAVAL) if (a.stock[id]) p += WP[id].pow * a.stock[id] * (.5 + .5 * wRel(c, id)); return p; };
+const landArms = c => Math.max(0, armsPow(c) - navPow(c) * .5);   // vũ khí dùng cho mặt trận đất liền (không gồm hạm đội)
+function weaponLoss(W, c, share, rate, lossMod, rec, only) {
   const a = A(c), parts = [];
   for (const w of WEAPONS) {
-    if (!w.pow || w.nuke || w.shield) continue; const n = a.stock[w.id] || 0; if (n <= 0) continue;
+    if (!w.pow || w.nuke || w.shield) continue; if (only ? !only.includes(w.id) : NAVAL.includes(w.id)) continue; const n = a.stock[w.id] || 0; if (n <= 0) continue;
     const x = n * share * (rate + .004) * lossMod; let k = Math.floor(x); if (R(W) < x - k) k++;
     k = Math.min(n, k); if (k > 0) { a.stock[w.id] -= k; rec.wp[w.id] = (rec.wp[w.id] || 0) + k; parts.push(`${k} ${w.n}`); }
   }
@@ -614,6 +617,16 @@ function warTick(W) {
       if (cand.length) { w.fr.push({ tid: cand[0].id, att: k, prog: 0 }); warRep(W, w, `🚩 ${x.name} mở mặt trận đánh ${cand[0].name} (${y.name}).`, isP(W, x) || isP(W, y)); }
     }
     const nf = { a: 0, b: 0 }; for (const f of w.fr) { nf.a++; nf.b++; }
+    // mặt trận biển: chỉ tàu chiến và tàu ngầm giao chiến, không có bộ binh hay vũ khí đất liền
+    const na = navPow(a), nb = navPow(b);
+    if (na + nb > 0) {
+      if (!w.sea) w.sea = { p: 0 };
+      const sa = na * (.85 + .3 * R(W)), sb = nb * (.85 + .3 * R(W)), r = sa / (sa + sb + 1e-9);
+      const ca = na * .02 * (1 - eff(a, 'troopCost')), cb = nb * .02 * (1 - eff(b, 'troopCost')); a.treasury = Math.max(0, a.treasury - ca * 10); b.treasury = Math.max(0, b.treasury - cb * 10);
+      const wa = nb > 0 ? weaponLoss(W, a, 1, .012 + .05 * (1 - r), 1, w.loss.a, NAVAL) : [], wb = na > 0 ? weaponLoss(W, b, 1, .012 + .05 * r, 1, w.loss.b, NAVAL) : [];
+      w.sea.p = Math.max(-1, Math.min(1, w.sea.p + (r - .5) * .6));
+      if (wa.length + wb.length) warRep(W, w, `🌊 Hải chiến: ${a.name} ${r > .5 ? 'thắng thế' : 'yếu thế'} (${Math.round(r * 100)}%). ${a.name} mất ${wa.join(', ') || 'không'}; ${b.name} mất ${wb.join(', ') || 'không'}.`, false);
+    }
     let score = 0;
     for (const f of [...w.fr]) {
       const X = f.att === 'a' ? a : b, Y = f.att === 'a' ? b : a, kx = f.att, ky = kx === 'a' ? 'b' : 'a', t = W.cities[f.tid];
@@ -628,7 +641,8 @@ function warTick(W) {
       X.mats = Math.max(0, X.mats - cX * .02); Y.mats = Math.max(0, Y.mats - (cY + gY) * .02);
       if (supX < 1 && W.day - (X.supWarn || -99) > 60) { X.supWarn = W.day; logEv(W, `⚠️ ${X.name} thiếu ngân sách tiếp tế đạn dược ở mặt trận ${t.name}!`, X.id, isP(W, X)); }
       const mx = 1 + eff(X, 'mil'), my = 1 + eff(Y, 'mil'), stX = .6 + .4 * X.stat.stab / 100, stY = .6 + .4 * Y.stat.stab / 100;
-      const armX = armsPow(X) * fieldShare(X) / nX, armY = armsPow(Y) * (fieldShare(Y) / nX + .15 * (1 - fieldShare(Y)));
+      const ctl = p => Math.max(0, w.sea ? (p === 'a' ? w.sea.p : -w.sea.p) : 0);   // làm chủ biển cộng sức mạnh trên bờ
+      const armX = landArms(X) * fieldShare(X) / nX * (1 + .12 * ctl(kx)), armY = landArms(Y) * (fieldShare(Y) / nX + .15 * (1 - fieldShare(Y))) * (1 + .08 * ctl(ky));
       const SX = (cX * mx + armX) * stX * sx.atk * supX * (.85 + .3 * R(W));
       const SY = ((cY + gY) * my + armY) * stY * sy.def * supY * 1.15 * (.85 + .3 * R(W));
       const r = SX / (SX + SY + 1e-9);
@@ -1521,7 +1535,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  vpPlan, vpPlans, vpCommand, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  vpPlan, vpPlans, vpCommand, navPow, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
