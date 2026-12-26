@@ -274,7 +274,12 @@ const isP = (W, c) => c.id === W.player && !W.god;
 const hcap = (c, t) => (12 + 20 * t.b.house) * (1 + eff(c, 'popCap'));
 function qn(t, ty) { let n = 0; for (const q of t.q) if (q.ty === ty) n++; return n; }
 // Giá công trình nhà nước tăng theo quy mô quốc gia (đất nước càng lớn, công trình càng đồ sộ và đắt)
-const priceIdx = c => c && c.rev ? Math.max(1, Math.min(400, c.rev * 365 / 8000)) : 1;
+// Giá chung cho mọi nước (cùng một mức giá thế giới, tăng theo trung vị doanh thu các nước); nước nào kiếm được nhiều tiền là nhờ người đứng đầu
+const priceIdx = () => {
+  const W = CURW; if (!W) return 1; const k = Math.floor(W.day / 30); if (W._pk === k) return W._pv;
+  const r = W.countries.filter(x => !x.dead && x.rev).map(x => x.rev).sort((p, q) => p - q), m = r.length ? r[Math.floor(r.length / 2)] : 0;
+  W._pk = k; W._pv = Math.max(1, Math.min(400, m * 365 / 8000)); return W._pv;
+};
 const bcost = (t, ty) => B[ty].cost * (1 + 0.07 * t.b[ty]) * (B[ty].priv || !CURW ? 1 : priceIdx(CURW.countries[t.cid]));
 
 let CURW = null;
