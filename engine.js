@@ -272,7 +272,7 @@ const isP = (W, c) => c.id === W.player && !W.god;
 const hcap = (c, t) => (12 + 20 * t.b.house) * (1 + eff(c, 'popCap'));
 function qn(t, ty) { let n = 0; for (const q of t.q) if (q.ty === ty) n++; return n; }
 // Giá công trình nhà nước tăng theo quy mô quốc gia (đất nước càng lớn, công trình càng đồ sộ và đắt)
-const priceIdx = c => c && c.tot ? Math.min(60, 1 + c.tot.P / 400) : 1;
+const priceIdx = c => c && c.rev ? Math.max(1, Math.min(400, c.rev * 365 / 8000)) : 1;
 const bcost = (t, ty) => B[ty].cost * (1 + 0.07 * t.b[ty]) * (B[ty].priv || !CURW ? 1 : priceIdx(CURW.countries[t.cid]));
 
 let CURW = null;
@@ -646,7 +646,7 @@ function monthly(W) {
     }
     for (const k of MKEYS) { const m = c.mins[k]; if (W.day - m.minister.since > 1800 && R(W) < 0.03) { m.minister = { name: pname(W), skill: Math.round(clamp(30 + c.leader.iq * 0.5 + R(W) * 16, 25, 98)), since: W.day }; } }
     if (!isP(W, c) || c.auto) { aiPolicy(W, c); const off = W.cities.filter(t => t.cid === c.id && !t.on); if (off.length && canFound(W, c) === 'ok' && R(W) < 0.3 + c.leader.iq / 200) foundCity(W, c, off[0]); }
-    if (isP(W, c) && !c.auto) { autoResearch(W, c); makeSuggestions(W, c); }
+    if (isP(W, c) && !c.auto) { autoResearch(W, c); makeSuggestions(W, c); if (!c.vpVac && c.vpAuto !== false) aiPolicy(W, c, true); }
     if (c.starve) logEv(W, `${c.name}: nạn đói!`, c.id, isP(W, c));
   }
   // AI tuyên chiến
@@ -682,14 +682,14 @@ function monthly(W) {
   W.sug = W.sug.filter(s => W.day - s.d < 120);
 }
 
-function aiPolicy(W, c) {
-  const iq = c.leader.iq, sk = iq / 100, T = c.tot, st = c.stat; if (!T) return;
+function aiPolicy(W, c, lite) {   // lite: Phó Tổng thống tự cân đối ngân sách bộ ngành cho Chủ tịch (không đụng thuế và công nghệ)
+  const iq = c.leader.iq, sk = lite ? Math.max(.3, vpOf(c).skill / 100) : iq / 100, T = c.tot, st = c.stat; if (!T) return;
   const up = c.upkeep * 30;
-  if (c.treasury < up * 2 || (c.treasury < up * 6 && c.rev < c.upkeep * 1.2)) c.tax.inc = Math.min(.38, c.tax.inc + .01);
+  if (!lite) { if (c.treasury < up * 2 || (c.treasury < up * 6 && c.rev < c.upkeep * 1.2)) c.tax.inc = Math.min(.38, c.tax.inc + .01);
   else if (st.happy < 45 && c.treasury > up * 6) c.tax.inc = Math.max(.08, c.tax.inc - .01);
   else if (c.treasury > up * 10 && st.happy > 55) c.tax.inc = Math.max(.12, c.tax.inc - .004);
   const ct = .30 - .16 * sk; c.tax.corp += clamp(ct - c.tax.corp, -.01, .01);
-  const tt = .25 - .2 * sk; c.tax.tariff += clamp(tt - c.tax.tariff, -.01, .01);
+  const tt = .25 - .2 * sk; c.tax.tariff += clamp(tt - c.tax.tariff, -.01, .01); }
   const r = c.r;
   const w = {
     nong: 0.6 + clamp((1.15 - r.food) * 3, 0, 2), congthuong: 0.7 + clamp((1.15 - r.goods) * 2, 0, 1.5),
@@ -702,7 +702,7 @@ function aiPolicy(W, c) {
   for (const k of MKEYS) { const m = c.mins[k]; m.budget += (w[k] / sum * S - m.budget) * 0.3; }
   if (R(W) < 0.15) for (const k of MKEYS) { const m = c.mins[k]; m.mission = R(W) < sk ? bestMission(c, k) : Math.floor(R(W) * 3); }
   calcFx(c);
-  if (!c.tech.cur) {
+  if (!lite && !c.tech.cur) {
     const av = TECHS.filter(t => !c.tech.have[t.id] && t.req.every(q => c.tech.have[q]));
     if (av.length) { let bt = null, bs = -1e9; for (const t of av) { const s = -t.cost / 400 + R(W) * (2.5 - 2 * sk) + (t.br === 'Nông nghiệp' && r.food < 1.1 ? 1.5 : 0) + (t.br === 'Quân sự' ? c.leader.amb * 1.2 : 0); if (s > bs) { bs = s; bt = t; } } c.tech.cur = bt.id; }
   }
@@ -1203,10 +1203,11 @@ function fireVP(W, c) {   // sa thải: chức Phó Tổng thống bỏ trống,
   logEv(W, `🔥 Sa thải ${old.name}. Chức Phó Tổng thống đang trống, cần tuyển ở Chợ nhân tài.`, c.id, isP(W, c)); return 'ok';
 }
 // Chợ nhân tài: 6 ứng viên, làm mới mỗi 180 ngày; trả càng cao thì càng giỏi
+const VPEP = 90;   // chợ nhân tài làm mới mỗi 90 ngày
 function vpMarket(W, c) {
-  const ep = Math.floor(W.day / 180), pool = VPALT.concat(VPMORE, [VPNAME]), pi = priceIdx(c);
+  const ep = Math.floor(W.day / VPEP), pool = VPALT.concat(VPMORE, [VPNAME]), pi = priceIdx(c);
   const ord = pool.map((n, k) => [hs(W.seed || 1, ep * 31 + c.id, k + 5), n]).sort((a, b) => a[0] - b[0]).slice(0, 6);
-  return ord.map(([, n], i) => { const sk = Math.round(40 + hs(W.seed || 1, ep * 17 + c.id, i + 50) * 55); return { i, name: n, skill: sk, price: Math.max(20, Math.round(.5 * sk * sk * pi / 10) * 10) }; }).sort((a, b) => a.skill - b.skill);
+  return ord.map(([, n], i) => { const sk = Math.round(40 + hs(W.seed || 1, ep * 17 + c.id, i + 50) * 55); return { i, name: n, skill: sk, price: Math.max(50, Math.round(.7 * sk * sk * pi / 10) * 10) }; }).sort((a, b) => a.skill - b.skill);
 }
 function hireVP(W, c, idx) {
   if (!c.vpVac) return 'Đã có Phó Tổng thống. Muốn thay người, hãy sa thải trước.';
@@ -1380,7 +1381,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  designSecret, secBudget, secStats, regSecret, vpMarket, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
