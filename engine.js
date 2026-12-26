@@ -552,24 +552,85 @@ function capture(W, a, b, t) {
     logEv(W, `💀 ${b.name} bị xóa sổ khỏi bản đồ.`, b.id, isP(W, a) || isP(W, b));
   }
 }
-function warMonth(W) {
+/* ───────── Chiến tranh nhiều mặt trận ─────────
+   Mỗi cuộc chiến có nhiều mặt trận (mỗi mặt trận là một thành phố biên giới bị tấn công). Mỗi 10 ngày diễn ra một trận ở từng mặt trận:
+   quân dã chiến (theo chiến lược) chia đều cho các mặt trận, quân đồn trú giữ thành phố, vũ khí mang theo bị hỏng/phá hủy thật,
+   đạn dược tiêu thụ ngân khố. Thành phố chỉ mất khi tiến độ chiếm đủ 100%. */
+const STRAT = {
+  tancong:  { n: 'Tổng tấn công', ico: '🗡️', atk: 1.2, def: .85, loss: 1.3, field: .8, d: 'Dồn 80% quân ra mặt trận, đánh mạnh nhưng thương vong cao, thành phố ít quân giữ.' },
+  canbang:  { n: 'Cân bằng',      ico: '⚖️', atk: 1,  def: 1,   loss: 1,   field: .6, d: '60% quân dã chiến, 40% đồn trú các thành phố.' },
+  phongthu: { n: 'Phòng thủ',     ico: '🛡️', atk: .8, def: 1.25, loss: .8, field: .4, d: 'Giữ thành phố, không mở mặt trận mới, thương vong thấp.' },
+};
+const stratOf = c => STRAT[c.wstrat] || STRAT[c.leader.amb > .65 ? 'tancong' : c.leader.amb < .35 ? 'phongthu' : 'canbang'];
+const fieldShare = c => c.wstrat ? stratOf(c).field : (c.nw ? stratOf(c).field : .5);
+// Quân đồn trú tại một thành phố: phần quân không ra mặt trận, chia theo dân số
+function garrison(W, c, t) { const P = c.tot ? c.tot.P : 1; return c.troops * (1 - fieldShare(c)) * t.pop / Math.max(1, P); }
+function warOf(W, a, b) { return W.wars.find(w => (w.a === a && w.b === b) || (w.a === b && w.b === a)); }
+function warInit(w) { if (!w.fr) { w.fr = []; w.rep = []; w.cool = {}; w.loss = { a: { tr: 0, wp: {} }, b: { tr: 0, wp: {} } }; } }
+function warRep(W, w, txt, big) { w.rep.unshift({ d: W.day, t: txt }); if (w.rep.length > 14) w.rep.pop(); if (big) { const a = W.countries[w.a], b = W.countries[w.b]; logEv(W, txt, w.a, isP(W, a) || isP(W, b)); } }
+function weaponLoss(W, c, share, rate, lossMod, rec) {
+  const a = A(c), parts = [];
+  for (const w of WEAPONS) {
+    if (!w.pow || w.nuke || w.shield) continue; const n = a.stock[w.id] || 0; if (n <= 0) continue;
+    const x = n * share * (rate + .004) * lossMod; let k = Math.floor(x); if (R(W) < x - k) k++;
+    k = Math.min(n, k); if (k > 0) { a.stock[w.id] -= k; rec.wp[w.id] = (rec.wp[w.id] || 0) + k; parts.push(`${k} ${w.n}`); }
+  }
+  return parts;
+}
+function warTick(W) {
   for (const w of [...W.wars]) {
-    const a = W.countries[w.a], b = W.countries[w.b];
+    const a = W.countries[w.a], b = W.countries[w.b]; warInit(w);
     if (a.dead || b.dead) { endWar(W, w); continue; }
-    const pa = power(a, false), pb = power(b, true), ratio = pa / (pa + pb + 1e-9);
-    const la = a.troops * (0.04 + 0.10 * (1 - ratio)) * (0.7 + R(W) * .6), lb = b.troops * (0.04 + 0.10 * ratio) * (0.7 + R(W) * .6);
-    a.troops = Math.max(0, a.troops - la); b.troops = Math.max(0, b.troops - lb);
-    for (const [c, l] of [[a, la], [b, lb]]) { const cs = W.byC[c.id]; const P = c.tot ? c.tot.P : 1; for (const t of cs) t.pop = Math.max(5, t.pop - l * 0.5 * t.pop / P); }
-    w.score += (ratio - 0.5) * 2;
-    for (const [c, o, sh] of [[a, b, 1 - ratio], [b, a, ratio]]) { const bc = new Set(borderCities(W, c.id, o.id).map(t => t.id)); for (const t of (W.byC[c.id] || [])) t.dmg = (t.dmg || 0) + cityValue(t) * (bc.has(t.id) ? .012 + .03 * sh : .002); }
-    if (w.score >= 2) { const bc = borderCities(W, b.id, a.id); if (bc.length) capture(W, a, b, bc.sort((x, y) => x.pop - y.pop)[0]); w.score = 0; }
-    else if (w.score <= -2) { const bc = borderCities(W, a.id, b.id); if (bc.length) capture(W, b, a, bc.sort((x, y) => x.pop - y.pop)[0]); w.score = 0; }
-    if (!W.wars.includes(w)) continue;
-    const months = (W.day - w.start) / 30;
+    const sides = [[a, b, 'a'], [b, a, 'b']];
+    // mở / dọn mặt trận
+    w.fr = w.fr.filter(f => { const t = W.cities[f.tid]; return t && t.cid === (f.att === 'a' ? w.b : w.a); });
+    for (const [x, y, k] of sides) {
+      const mine = w.fr.filter(f => f.att === k), strat = stratOf(x), lim = Math.min(3, 1 + Math.floor(x.troops / 120));
+      if (strat === STRAT.phongthu || mine.length >= lim || (w.cool[k] || 0) > W.day) continue;
+      const have = new Set(mine.map(f => f.tid));
+      const cand = borderCities(W, y.id, x.id).filter(t => !have.has(t.id)).sort((p, q) => garrison(W, y, p) - garrison(W, y, q));
+      if (cand.length) { w.fr.push({ tid: cand[0].id, att: k, prog: 0 }); warRep(W, w, `🚩 ${x.name} mở mặt trận đánh ${cand[0].name} (${y.name}).`, isP(W, x) || isP(W, y)); }
+    }
+    const nf = { a: 0, b: 0 }; for (const f of w.fr) { nf.a++; nf.b++; }
+    let score = 0;
+    for (const f of [...w.fr]) {
+      const X = f.att === 'a' ? a : b, Y = f.att === 'a' ? b : a, kx = f.att, ky = kx === 'a' ? 'b' : 'a', t = W.cities[f.tid];
+      const nX = Math.max(1, w.fr.length), cX = X.troops * fieldShare(X) / nX, cY = Y.troops * fieldShare(Y) / nX, gY = garrison(W, Y, t);
+      const sx = stratOf(X), sy = stratOf(Y);
+      // đạn dược / hậu cần
+      const tcost = x => 5 * (1 - eff(x, 'troopCost')) * .03;
+      const needX = cX * tcost(X) * 3, needY = (cY + gY) * tcost(Y) * 3;
+      let supX = 1, supY = 1;
+      if (X.treasury >= needX) X.treasury -= needX; else { supX = .65; X.treasury = Math.max(0, X.treasury - needX * .5); }
+      if (Y.treasury >= needY) Y.treasury -= needY; else { supY = .65; Y.treasury = Math.max(0, Y.treasury - needY * .5); }
+      X.mats = Math.max(0, X.mats - cX * .02); Y.mats = Math.max(0, Y.mats - (cY + gY) * .02);
+      if (supX < 1 && W.day - (X.supWarn || -99) > 60) { X.supWarn = W.day; logEv(W, `⚠️ ${X.name} thiếu ngân sách tiếp tế đạn dược ở mặt trận ${t.name}!`, X.id, isP(W, X)); }
+      const mx = 1 + eff(X, 'mil'), my = 1 + eff(Y, 'mil'), stX = .6 + .4 * X.stat.stab / 100, stY = .6 + .4 * Y.stat.stab / 100;
+      const armX = armsPow(X) * fieldShare(X) / nX, armY = armsPow(Y) * (fieldShare(Y) / nX + .15 * (1 - fieldShare(Y)));
+      const SX = (cX * mx + armX) * stX * sx.atk * supX * (.85 + .3 * R(W));
+      const SY = ((cY + gY) * my + armY) * stY * sy.def * supY * 1.15 * (.85 + .3 * R(W));
+      const r = SX / (SX + SY + 1e-9);
+      const comX = cX, comY = cY + gY;
+      const lX = Math.min(X.troops * .5, comX * (.015 + .05 * (1 - r)) * sx.loss * (.7 + R(W) * .6)), lY = Math.min(Y.troops * .5, comY * (.015 + .05 * r) * sy.loss * (.7 + R(W) * .6));
+      X.troops = Math.max(0, X.troops - lX); Y.troops = Math.max(0, Y.troops - lY); w.loss[kx].tr += lX; w.loss[ky].tr += lY;
+      for (const [c, l] of [[X, lX], [Y, lY]]) { const cs = W.byC[c.id] || [], P0 = c.tot ? c.tot.P : 1; for (const tt of cs) tt.pop = Math.max(5, tt.pop - l * .35 * tt.pop / P0); }
+      const wlX = weaponLoss(W, X, 1 / nX, .012 + .035 * (1 - r), sx.loss, w.loss[kx]), wlY = weaponLoss(W, Y, 1 / nX, .012 + .035 * r, sy.loss, w.loss[ky]);
+      f.prog = Math.max(-.3, f.prog + (r - .5) * .9); f.r = r; f.lx = lX; f.ly = lY;
+      t.dmg = (t.dmg || 0) + cityValue(t) * (.004 + .014 * r);
+      score += f.att === 'a' ? f.prog : -f.prog;
+      const rep = `🪖 Trận ${t.name}: ${X.name} ${r > .5 ? 'chiếm ưu thế' : 'bị cầm chân'} (${Math.round(r * 100)}%). ${X.name} mất ${Math.round(lX)} quân${wlX.length ? ', ' + wlX.join(', ') : ''}; ${Y.name} mất ${Math.round(lY)} quân${wlY.length ? ', ' + wlY.join(', ') : ''}.`;
+      warRep(W, w, rep, false);
+      if (f.prog >= 1) { capture(W, X, Y, t); w.fr.splice(w.fr.indexOf(f), 1); warRep(W, w, `🏴 ${X.name} chiếm ${t.name} sau chuỗi trận đánh.`, false); }
+      else if (f.prog <= -.25) { w.fr.splice(w.fr.indexOf(f), 1); w.cool[kx] = W.day + 40; warRep(W, w, `🛡️ ${Y.name} đẩy lùi cuộc tấn công vào ${t.name}.`, true); }
+      if (a.dead || b.dead) break;
+    }
+    if (!W.wars.includes(w) || a.dead || b.dead) continue;
+    w.score = Math.max(-2, Math.min(2, score * 1.2));
+    const months = (W.day - w.start) / 30, ratio = power(a, false) / (power(a, false) + power(b, true) + 1e-9);
     const exA = a.troops < w.ta * 0.25, exB = b.troops < w.tb * 0.25;
-    if (exB && !exA && a.troops > w.ta * .4) conquerAll(W, a, b);
-    else if (exA && !exB && b.troops > w.tb * .4) conquerAll(W, b, a);
-    else if (exA || exB || (months > 3 && Math.abs(ratio - .5) < .15 && R(W) < 0.08)) endWar(W, w, exA || exB ? 'hai bên kiệt sức' : '');
+    if (exB && !exA && a.troops > w.ta * .3) conquerAll(W, a, b);
+    else if (exA && !exB && b.troops > w.tb * .3) conquerAll(W, b, a);
+    else if (exA || exB || (months > 4 && Math.abs(ratio - .5) < .15 && R(W) < 0.03)) endWar(W, w, exA || exB ? 'hai bên kiệt sức' : '');
   }
 }
 
@@ -636,7 +697,6 @@ function monthly(W) {
     d += (eff(a, 'relGain') + eff(b, 'relGain')) * 0.3;
     addRel(a, b, d);
   }
-  warMonth(W);
   for (const c of alive) {
     if (c.dead) continue;
     // lãnh đạo già đi
@@ -1395,6 +1455,7 @@ function stepDay(W) {
   W.day++; CURW = W;
   for (const c of W.countries) if (!c.dead) { stepCountry(W, c); armsDay(W, c); }
   if (W.day % 7 === 0) tradeWeek(W);
+  if (W.day % 10 === 0) warTick(W);
   if (W.day % 30 === 0) monthly(W);
 }
 function godPower(W, cid, what) {
@@ -1437,7 +1498,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  vpPlan, vpPlans, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  vpPlan, vpPlans, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -327,11 +327,19 @@ function pArms() {
   <p class="pv">Một nước chỉ lộ vũ khí khi thử nghiệm hoặc sử dụng. Hai bên cùng có vũ khí hạt nhân thì ít dám tuyên chiến (răn đe). Dùng bom hạt nhân khiến cả thế giới quay lưng.</p>
   <div class="row"><button data-a="rangeview">💥 Xem bãi thử</button></div>`;
 }
+function warDetail(w, c, o) {
+  const me = w.a === c.id ? 'a' : 'b', fr = w.fr || [], rep = w.rep || [], ls = w.loss ? w.loss[me] : { tr: 0, wp: {} }, lo = w.loss ? w.loss[me === 'a' ? 'b' : 'a'] : { tr: 0, wp: {} };
+  const cur = E.stratOf(c), wl = x => Object.keys(x.wp).map(id => `${x.wp[id]} ${E.WP[id].n}`).join(', ') || 'chưa mất';
+  const strat = `<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"><span class="lbl">Chiến lược</span>${Object.keys(E.STRAT).map(k => `<button data-a="wstrat" data-k="${k}" class="${E.STRAT[k] === cur ? 'pri' : ''}" title="${E.STRAT[k].d}">${E.STRAT[k].ico} ${E.STRAT[k].n}</button>`).join('')}</div><div class="pv" style="margin:2px 0">${cur.d} Quân dã chiến ${fmt(c.troops * E.fieldShare(c))}, đồn trú các thành phố ${fmt(c.troops * (1 - E.fieldShare(c)))}.</div>`;
+  const rows = fr.length ? fr.map(f => { const t = W.cities[f.tid], mineAtt = f.att === me, p = Math.max(0, f.prog); return `<div class="row" style="gap:6px"><span class="lbl" style="width:150px">${mineAtt ? '🗡️ Ta đánh' : '🛡️ Giữ'} ${esc(t.name)}</span>${bar(p, 1, mineAtt ? '' : 'r')}<span class="val">${Math.round(p * 100)}%</span></div>`; }).join('') : '<div class="pv" style="margin:2px 0">Chưa có mặt trận nào đang giao tranh.</div>';
+  const reps = rep.slice(0, 5).map(x => `<div class="pv" style="margin:1px 0;font-size:12px">Ngày ${x.d}: ${esc(x.t)}</div>`).join('');
+  return `${strat}<div style="margin-top:6px"><b>Mặt trận</b>${rows}</div><div class="pv" style="margin:4px 0">Ta đã mất ${fmt(ls.tr)} quân (${wl(ls)}). Địch mất ${fmt(lo.tr)} quân (${wl(lo)}). Vũ khí mất là mất thật, muốn bù phải sản xuất lại; thiếu ngân khố thì quân thiếu đạn, đánh yếu hẳn.</div>${reps ? `<b>Diễn biến</b>${reps}` : ''}`;
+}
 function pMil() {
   const c = P, T = c.tot, cap = T.P * .03 + T.Ba * 15;
   const wars = W.wars.filter(w => w.a === c.id || w.b === c.id).map(w => {
     const o = W.countries[w.a === c.id ? w.b : w.a], sc = w.a === c.id ? w.score : -w.score;
-    return `<div class="card"><div class="row"><b>⚔️ ${cdot(o)}${o.name}</b><span class="sp"></span><button data-a="peace" data-o="${o.id}">Hòa đàm</button></div><div class="pv">Quân địch ${fmt(o.troops)} · lực lượng ${fmt(E.power(o, true))} vs ta ${fmt(E.power(c, false))}${c.repairOwed > 1 ? ` · công trình hư hỏng chờ sửa ${fmt(c.repairOwed)} (trừ dần vào ngân khố)` : ''}</div><div class="row"><span class="lbl">Thế trận</span>${bar(sc + 2, 4, sc >= 0 ? '' : 'r')}<span class="val">${sc >= 0 ? '+' : ''}${sc.toFixed(1)}</span></div></div>`;
+    return `<div class="card"><div class="row"><b>⚔️ ${cdot(o)}${o.name}</b><span class="sp"></span><button data-a="peace" data-o="${o.id}">Hòa đàm</button></div><div class="pv">Quân địch ${fmt(o.troops)} · lực lượng ${fmt(E.power(o, true))} vs ta ${fmt(E.power(c, false))}${c.repairOwed > 1 ? ` · công trình hư hỏng chờ sửa ${fmt(c.repairOwed)} (trừ dần vào ngân khố)` : ''}</div><div class="row"><span class="lbl">Thế trận</span>${bar(sc + 2, 4, sc >= 0 ? '' : 'r')}<span class="val">${sc >= 0 ? '+' : ''}${sc.toFixed(1)}</span></div>${warDetail(w, c, o)}</div>`;
   }).join('');
   const nb = Object.keys(W.adj[c.id]).map(Number).map(i => W.countries[i]).filter(o => !o.dead);
   return `<h3>Lực lượng</h3>
@@ -436,6 +444,7 @@ $('#panel').addEventListener('click', ev => {
   else if (a === 'wcbid') { const r = E.bidWC(W, P, P.treasury * (+d.p) / 100); msg(r); if (r === 'ok') toast('Đã nộp giá thầu đăng cai World Cup.'); }
   else if (a === 'spy') msg(E.spy(W, P, W.countries[+d.o]));
   else if (a === 'gift') msg(E.gift(W, P, W.countries[+d.o]));
+  else if (a === 'wstrat') { P.wstrat = d.k; renderPanel(true); }
   else if (a === 'peace') msg(E.proposePeace(W, P, W.countries[+d.o]));
   else if (a === 'war') { if (confirm(`Tuyên chiến với ${cname(+d.o)}? Thương mại giữa hai nước sẽ đứt, dân bất mãn hơn.`)) msg(E.declareWar(W, P, W.countries[+d.o])); }
   else if (a === 'tech') msg(E.setResearch(P, d.id));
