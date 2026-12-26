@@ -66,6 +66,11 @@ const eraOf = c => { const n = Object.keys(c.tech.have).length; return n >= 12 ?
 /* ───── vẽ từng loại công trình ───── */
 // Ảnh công trình vẽ bằng Gemini (sprites/<loại>.png, nền trong suốt, đáy ảnh = góc dưới của ô đất)
 const BSPR = {}, BSPR_LIST = ['house', 'farm', 'mine', 'factory', 'market', 'school', 'hospital', 'lab', 'infra', 'barracks', 'arsenal', 'range', 'matlab', 'stadium', 'airport', 'palace', 'park', 'port', 'site1', 'site2', 'site3', 'ruin', 'fire', 'lot', 'house2', 'farm2', 'mine2', 'factory2', 'market2', 'school2'];
+const RSPR = {};   // cơ sở bãi thử (Gemini), đặt thẳng trên mặt đất
+if (typeof Image !== 'undefined') for (const k of ['bai-ham', 'bai-giandai', 'bai-radar', 'bai-thap', 'bai-nha', 'bai-bon', 'muc-nha1', 'muc-nha2', 'muc-dung', 'muc-ho', 'muc-xe', 'muc-bia']) { const im = new Image(); im.onload = () => { RSPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=1'; }
+function rspr(ctx, k, x, y, h, a) {   // vẽ ảnh đặt chân tại (x,y)
+  const im = RSPR[k]; if (!im) return false; const w = im.naturalWidth * h / im.naturalHeight; if (a != null) ctx.globalAlpha = a; ctx.drawImage(im, x - w / 2, y - h, w, h); ctx.globalAlpha = 1; return true;
+}
 let MODERN = false;   // từ năm 15 trở đi dùng ảnh công trình hiện đại
 if (typeof Image !== 'undefined') for (const k of BSPR_LIST) { const im = new Image(); im.onload = () => { BSPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=4'; }
 function drawBSprite(ctx, it, key) {
@@ -398,12 +403,19 @@ function drawRange(ctx, w, h, W, c, now, anim) {
   homes.sort((p, q) => p[1] - q[1]);
   const reach = e < 99 ? Math.min(1, Math.max(0, (e - .5) / 1.6)) * rr : (last ? rr : 0);
   for (const [x, y, d] of homes) {
-    const dead = last && d <= reach, s = 11 * sc;
-    if (dead) { ctx.fillStyle = '#2b2520'; ctx.fillRect(x - s * .6, y - 2, s * 1.2, 3 * sc); ctx.fillStyle = '#4a3f33'; ctx.fillRect(x - s * .3, y - 4, s * .5, 3); continue; }
+    const dead = last && d <= reach, s = 11 * sc, hi = Math.round(d * 7 + x) % 3 === 0 ? 'muc-nha2' : 'muc-nha1', sz = (hi === 'muc-nha2' ? 34 : 26) * sc * (.8 + y / h * .5);
+    if (dead) { if (rspr(ctx, 'muc-dung', x, y, 24 * sc * (.8 + y / h * .5))) continue; ctx.fillStyle = '#2b2520'; ctx.fillRect(x - s * .6, y - 2, s * 1.2, 3 * sc); ctx.fillStyle = '#4a3f33'; ctx.fillRect(x - s * .3, y - 4, s * .5, 3); continue; }
+    if (rspr(ctx, hi, x, y, sz)) continue;
     ctx.fillStyle = '#d8c9b0'; ctx.fillRect(x - s / 2, y - s, s, s); ctx.fillStyle = '#b5523b'; ctx.beginPath(); ctx.moveTo(x - s * .6, y - s); ctx.lineTo(x, y - s * 1.5); ctx.lineTo(x + s * .6, y - s); ctx.fill();
   }
-  // hầm quan sát
-  ctx.fillStyle = '#555'; ctx.fillRect(w * .08, h * .82, 70 * sc, 26 * sc); ctx.fillStyle = '#222'; ctx.fillRect(w * .08 + 8 * sc, h * .82 + 6 * sc, 54 * sc, 8 * sc);
+  if (last) { rspr(ctx, 'muc-ho', cxm, cym + 6 * sc, Math.min(70 * sc, 30 + rr * .12), Math.min(1, .35 + (e < 99 ? Math.min(1, e / 3) : 1))); }
+  rspr(ctx, 'muc-bia', w * .66, h * .93, 44 * sc); rspr(ctx, 'muc-xe', w * .34, h * .9, 40 * sc, last && last.dmg >= .12 ? 1 : .0);
+  // cơ sở bãi thử đặt trên mặt đất, mỗi cơ sở xây thêm sẽ xuất hiện thêm
+  { const Tt = c.tot || {}, rg = Math.max(1, Tt.Rg || 1), grd = h * .88;
+    const place = [['bai-thap', w * .06, h * .66, 96], ['bai-radar', w * .93, h * .62, 70], ['bai-bon', w * .88, h * .86, 54], ['bai-nha', w * .2, h * .88, 56], ['bai-giandai', w * .78, h * .6, 112]];
+    const nShow = Math.min(place.length, 1 + rg * 2 + (Tt.Mt ? 1 : 0));
+    for (let i = nShow - 1; i >= 0; i--) { const [k, px, py, hh] = place[i]; if (!rspr(ctx, k, px, py, hh * sc)) { ctx.fillStyle = '#555'; ctx.fillRect(px - 30 * sc, py - 26 * sc, 60 * sc, 26 * sc); } }
+    if (!rspr(ctx, 'bai-ham', w * .1, h * .84, 74 * sc)) { ctx.fillStyle = '#555'; ctx.fillRect(w * .08, h * .82, 70 * sc, 26 * sc); ctx.fillStyle = '#222'; ctx.fillRect(w * .08 + 8 * sc, h * .82 + 6 * sc, 54 * sc, 8 * sc); } }
   if (anim && e < 6) {
     const fl = Math.max(0, 1 - e / .35); if (fl > 0) { ctx.fillStyle = `rgba(255,255,230,${fl * .85})`; ctx.fillRect(0, 0, w, h); }
     if (e >= 0) {

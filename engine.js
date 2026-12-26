@@ -197,6 +197,7 @@ function calcFx(c) {
 const eff = (c, k) => c.fx[k] || 0;
 
 function newWorld(seed) {
+  purgeSecrets();
   seed = seed | 0 || 12345;
   const W = { v: 1, seed, rs: (seed * 2654435761) ^ 0x1234567, day: 0, t0: Date.now(), cities: [], countries: [], wars: [], log: [], sug: [], sid: 0, player: -1, speed: 1, techFirst: {}, lid: 0 };
   W.terr = genTerrain(seed);
@@ -925,7 +926,7 @@ const DESIGNS = {
   mass: { n: 'Rẻ, số lượng',   dmg: .70,  rad: .90,  acc: .85,  cost: .60,  d: 'Yếu hơn nhưng làm được nhiều.' },
 };
 const A = c => { if (!c.arms) c.arms = { have: {}, prog: null, stock: {}, prod: null, pacc: 0, test: {}, last: null, pub: 0, hits: 0, made: 0 }; if (c.spec == null) c.spec = 0; return c.arms; };
-const wOK = (c, w) => !w.tech || !!c.tech.have[w.tech];
+const wOK = (c, w) => (w.owner == null || w.owner === c.id) && (!w.tech || !!c.tech.have[w.tech]);
 const wRel = (c, id) => { const t = A(c).test[id]; return t ? t.rel : 0.5; };
 const hasStrat = c => !c.dead && WEAPONS.some(w => w.strat && w.nuke && (A(c).stock[w.id] || 0) > 0);
 const armsPow = c => { const a = A(c); let p = 0; for (const w of WEAPONS) if (w.pow && a.stock[w.id]) p += w.pow * a.stock[w.id] * (0.5 + 0.5 * wRel(c, w.id)) * (a.have[w.id] === 'mass' ? .8 : 1); return p * 0.5; };
@@ -955,6 +956,28 @@ function mobilize(W, c) {
 }
 const mobPreview = (W, c) => { const T = c.tot, tcap = (T.P * 0.03 + T.Ba * 15) * (c.draft == null ? 1 : c.draft), tc = 5 * (1 - eff(c, 'troopCost')) * 4, n = Math.max(0, Math.min(tcap - c.troops, tcap * .2 + 10, c.treasury / tc)); return { n: Math.floor(n), cost: Math.round(n * tc), wait: c.mobAt ? Math.max(0, 30 - (W.day - c.mobAt)) : 0 }; };
 function setDraft(c, v) { c.draft = clamp(v, 0, 1); return 'ok'; }
+// Vũ khí bí mật: mỗi nước tự thiết kế sức phá, độ lan và khả năng tàng hình; các nước khác không biết thông số
+const secBudget = c => Math.min(40, 12 + 4 * (c.tot ? c.tot.L : 0));
+function secStats(pd, pr, ps) {
+  const n = pd + pr + ps;
+  return { dmg: +(.04 + pd * .04).toFixed(3), rad: +(.08 + pr * .045).toFixed(3), stealth: +Math.min(.6, ps * .05).toFixed(2), n,
+    rd: Math.round(2500000 * Math.pow(n / 12, 2)), days: 150 + n * 8, t: Math.round(60000 * (pd + pr) / 6), s: 2 + Math.ceil(pd / 3), stab: Math.round(6 + pd * 2) };
+}
+function purgeSecrets() { for (let i = WEAPONS.length - 1; i >= 0; i--) if (WEAPONS[i].secret) { delete WP[WEAPONS[i].id]; WEAPONS.splice(i, 1); } }
+function regSecret(c) {
+  const s = c.secret; if (!s) return; const k = secStats(s.pd, s.pr, s.ps);
+  const w = { id: 'sx' + c.id, n: s.name, ico: '🤫', tier: 6, tech: 'vk3', rd: k.rd, days: k.days, cost: { g: 12, m: 8, s: k.s, t: k.t }, pow: 0, strat: { dmg: k.dmg, rad: k.rad, stab: k.stab }, stealth: k.stealth, owner: c.id, secret: true, needMt: 1 };
+  const i = WEAPONS.findIndex(x => x.id === w.id); if (i >= 0) WEAPONS[i] = w; else WEAPONS.push(w); WP[w.id] = w;
+}
+function designSecret(W, c, name, pd, pr, ps) {
+  if (c.secret) return 'Đã có vũ khí bí mật.'; if (!c.tech.have.vk3) return 'Cần công nghệ Tên lửa tầm xa (vk3) trước.';
+  pd = Math.max(1, Math.round(pd)); pr = Math.max(1, Math.round(pr)); ps = Math.max(0, Math.round(ps)); name = String(name || '').trim().slice(0, 24); if (!name) return 'Hãy đặt tên cho vũ khí.';
+  if (pd + pr + ps > secBudget(c)) return `Vượt ngân sách thiết kế (${secBudget(c)} điểm, xây thêm viện nghiên cứu để tăng).`;
+  c.secret = { name, pd, pr, ps }; regSecret(c);
+  const r = startRD(W, c, 'sx' + c.id, 'acc'); if (r !== 'ok') { delete WP['sx' + c.id]; const i = WEAPONS.findIndex(x => x.id === 'sx' + c.id); if (i >= 0) WEAPONS.splice(i, 1); c.secret = null; return r; }
+  return 'ok';
+}
+const SECN = ['Thiên Lôi', 'Long Hỏa', 'Bão Thép', 'Hắc Phong', 'Hỏa Phượng', 'Địa Chấn', 'Huyết Nguyệt', 'Bạch Hổ', 'Thần Sấm', 'Lưỡi Hái'];
 function startRD(W, c, id, design) {
   const w = WP[id], a = A(c); if (!w || !DESIGNS[design]) return 'Không hợp lệ.';
   if (a.have[id]) return 'Đã có.'; if (a.prog) return 'Đang nghiên cứu một vũ khí khác.';
@@ -994,7 +1017,7 @@ function strike(W, a, b, id, cityId) {
   if (!atWar(W, a.id, b.id)) return 'Chỉ tấn công khi đang có chiến tranh.';
   if (!(A1.stock[id] > 0)) return 'Hết vũ khí.';
   const t = W.cities[cityId]; if (!t || t.cid !== b.id || !t.on) return 'Mục tiêu không hợp lệ.';
-  A1.stock[id]--; const d = DESIGNS[A1.have[id]], rel = wRel(a, id), ic = interceptP(b) * (2 - d.acc);
+  A1.stock[id]--; const d = DESIGNS[A1.have[id]], rel = wRel(a, id), ic = interceptP(b) * (2 - d.acc) * (1 - (w.stealth || 0));
   A1.pub = Math.max(A1.pub, w.tier);
   if (w.nuke) { for (const o of W.countries) if (!o.dead && o.id !== a.id) addRel(a, o, -12); }
   const hit = R(W) < rel * (.55 + .45 * d.acc) * (1 - ic);
@@ -1049,6 +1072,10 @@ function aiArms(W, c) {
   let threat = 0; for (const bid in W.adj[c.id]) { const o = W.countries[+bid]; if (!o.dead) threat = Math.max(threat, A(o).pub + (hasStrat(o) ? 2 : 0)); }
   const intent = amb * .55 + iq * .2 + Math.min(.4, threat * .06);
   const big = W.byC[c.id].slice().sort((x, y) => y.pop - x.pop)[0];
+  if (!c.secret && !a.prog && c.tech.have.vk3 && T.L >= 2 && T.Mt >= 1 && amb > .4 && R(W) < .02) {   // máy tự thiết kế vũ khí bí mật
+    const bud = secBudget(c), pd = Math.max(1, Math.round(bud * (.3 + .3 * amb))), pr = Math.max(1, Math.round(bud * (.3 + .2 * (1 - amb)))), ps = Math.max(0, bud - pd - pr), k = secStats(pd, pr, ps);
+    if (c.treasury > k.rd * 3) designSecret(W, c, SECN[Math.floor(R(W) * SECN.length)] + ' ' + c.name.slice(0, 3), pd, pr, ps);
+  }
   // nghiên cứu
   if (!a.prog && T.L >= 1 && R(W) < .2 + intent * .5) {
     const c2 = WEAPONS.filter(w => !a.have[w.id] && wOK(c, w) && (!w.needMt || T.Mt >= w.needMt)).sort((x, y) => x.tier - y.tier)[0];
@@ -1337,6 +1364,7 @@ function save(W) { return JSON.stringify(W, (k, v) => SKIP.has(k) ? undefined : 
 function load(str) {
   const W = JSON.parse(str);
   for (const t of W.cities) { if (!t.b) t.b = {}; for (const k of BKEYS) if (t.b[k] == null) t.b[k] = 0; }   // bản lưu cũ thiếu công trình mới
+  purgeSecrets(); for (const c of W.countries) if (c.secret) regSecret(c);
   W.terr = genTerrain(W.seed); assignCells(W); rebuild(W);
   W.countries.forEach(c => { c.color = hsl2rgb(c.hue, 58, 52); calcFx(c); c.nvol = {}; });
   W.countries.forEach(c => { if (!c.dead && W.byC[c.id].length) { stepProbe(W, c); } });
@@ -1352,7 +1380,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  vpMarket, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  designSecret, secBudget, secStats, regSecret, vpMarket, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const { GW, GH, SEA } = Engine, E = Engine;
 const SAVE_KEY = 'tgs_save_v3', SC = 6; // SC: số điểm ảnh mỗi ô của lớp nền
-let advT = 'all', pend = null, fireAsk = false, menuOpen = false, mktOpen = false;
+let advT = 'all', pend = null, fireAsk = false, menuOpen = false, mktOpen = false, sx = { name: '', pd: 5, pr: 4, ps: 2 };
 const spent = t0 => { const d = Math.round(t0 - P.treasury); return d > 0 ? ` Ngân khố chi ${fmt(d)}, còn ${fmt(P.treasury)}.` : ''; };
 const GAME_SPEED = 7 / 60; // tốc độ mặc định duy nhất: 1 phút thật = 1 tuần game (7 ngày / 60 giây)
 const TABS = [['ov', '🏛️ Tổng quan'], ['pj', '🏗️ Tiến độ'], ['mn', '📋 Bộ ngành'], ['ec', '💰 Kinh tế'], ['tr', '🚢 Thương mại'], ['ml', '⚔️ Quân đội'], ['wp', '💣 Vũ khí'], ['sc', '🔬 Khoa học'], ['dp', '🌐 Ngoại giao'], ['wd', '🏆 Thế giới'], ['ct', '🏙️ Thành phố'], ['lg', '📜 Nhật ký']];
@@ -299,7 +299,15 @@ function pArms() {
   <div class="row" style="flex-wrap:wrap;gap:5px">${['arsenal', 'range', 'matlab'].map(k => `<button data-a="bld" data-ty="${k}">+ ${E.B[k].n} (${E.B[k].cost})</button>`).join('')}</div>`;
   const prog = a.prog ? `<div class="card">🔬 Đang nghiên cứu <b>${E.WP[a.prog.id].n}</b> (${E.DESIGNS[a.prog.design].n})${bar(a.prog.total - a.prog.left, a.prog.total, 'sci')}</div>` : '';
   const prod = a.prod ? `<div class="card">🏭 Dây chuyền: <b>${E.WP[a.prod.id].n}</b> còn ${a.prod.left} lô</div>` : '';
-  const list = E.WEAPONS.map(w => {
+  const bud = E.secBudget(c), used = sx.pd + sx.pr + sx.ps, ks = E.secStats(sx.pd, sx.pr, sx.ps);
+  const secCard = c.secret ? `<div class="card" style="border:1px solid #9b59b6">🤫 <b>Vũ khí bí mật của ${esc(c.name)}: ${esc(c.secret.name)}</b><div class="pv" style="margin:0">Chỉ ta biết thông số: sức phá ${Math.round(E.secStats(c.secret.pd, c.secret.pr, c.secret.ps).dmg * 100)}% dân, phá ${Math.round(E.secStats(c.secret.pd, c.secret.pr, c.secret.ps).rad * 100)}% công trình, tàng hình ${Math.round(E.secStats(c.secret.pd, c.secret.pr, c.secret.ps).stealth * 100)}% (khó bị đánh chặn). Các nước khác không biết cho tới khi bị tấn công.</div></div>`
+    : `<div class="card" style="border:1px solid #9b59b6"><b>🤫 Thiết kế vũ khí bí mật</b> <span class="mut" style="font-size:12px">mỗi nước tự tạo một loại riêng, các nước khác không biết thông số</span>
+    <div class="pv">Cần công nghệ Tên lửa tầm xa, viện nghiên cứu và cơ sở vật liệu đặc biệt. Ngân sách thiết kế <b>${used}/${bud}</b> điểm (xây thêm viện nghiên cứu để tăng).</div>
+    <div class="row" style="gap:6px"><span class="lbl">Tên</span><input id="sxName" value="${esc(sx.name)}" placeholder="Đặt tên vũ khí" style="flex:1;min-width:0"></div>
+    ${[['pd', 'Sức phá (sát thương dân)'], ['pr', 'Độ lan (phá công trình)'], ['ps', 'Tàng hình (tránh đánh chặn)']].map(([k, n]) => `<div class="row"><span class="lbl" style="width:170px">${n}</span><input type="range" min="${k === 'ps' ? 0 : 1}" max="${bud}" value="${sx[k]}" data-sx="${k}"><span class="val" id="sxv-${k}">${sx[k]}</span></div>`).join('')}
+    <div class="pv" id="sxinfo">Dự kiến: giết ${Math.round(ks.dmg * 100)}% dân, phá ${Math.round(ks.rad * 100)}% công trình, tàng hình ${Math.round(ks.stealth * 100)}%. Nghiên cứu ${fmt(ks.rd)} ngân khố, ${ks.days} ngày; mỗi quả ${fmt(ks.t)} ngân khố và ${ks.s} vật liệu đặc biệt.</div>
+    <button class="pri" data-a="sxgo" ${used > bud ? 'disabled' : ''}>🤫 Bắt đầu chế tạo bí mật</button></div>`;
+  const list = E.WEAPONS.filter(w => w.owner == null || w.owner === c.id).map(w => {
     const have = a.have[w.id], t = a.test[w.id], d = have ? E.DESIGNS[have] : null, okT = !w.tech || c.tech.have[w.tech];
     const u = have ? E.unitCost(c, w) : w.cost, rc = `${N(u.g)} hàng, ${N(u.m)} nguyên liệu${u.s ? ', ' + N(u.s) + ' vật liệu ĐB' : ''}, ${N(u.t)} ngân khố`;
     const stats = w.strat ? (t ? `Đã đo: sát thương ${(t.dmg * 100).toFixed(0)}% dân, phá hủy ${(t.rad * 100).toFixed(0)}% công trình` : 'Sát thương/phá hủy: <b>chưa thử, chưa biết</b>') : w.shield ? (t ? `Đánh chặn đo được ${(t.ic * 100).toFixed(0)}%/lô` : 'Chưa thử') : (t ? `Sức mạnh đo được ${t.pow}` : `Sức mạnh dự kiến ~${w.pow}`);
@@ -314,7 +322,7 @@ function pArms() {
   const enemies = W.wars.filter(w => w.a === c.id || w.b === c.id).map(w => W.countries[w.a === c.id ? w.b : w.a]);
   const strikes = enemies.length ? `<h3>Tấn công chiến lược</h3>${enemies.map(e => { const tg = (W.byC[e.id] || []).slice().sort((x, y) => y.pop - x.pop)[0]; return `<div class="card"><b>${cdot(e)}${e.name}</b> <span class="mut">mục tiêu ${tg ? tg.name : '-'}</span><div class="row" style="flex-wrap:wrap;gap:4px">${E.WEAPONS.filter(w => w.strat && (a.stock[w.id] || 0) > 0).map(w => `<button class="bad" data-a="strike" data-id="${w.id}" data-e="${e.id}" data-c="${tg ? tg.id : -1}">${w.ico} Phóng ${w.n} (${a.stock[w.id]})</button>`).join('') || '<span class="mut">chưa có vũ khí chiến lược</span>'}</div></div>`; }).join('')}` : '';
   const race = W.countries.filter(o => !o.dead).sort((x, y) => E.A(y).pub - E.A(x).pub || y.tot.P - x.tot.P).slice(0, 12).map(o => { const oa = E.A(o); return `<tr class="${o.id === c.id ? 'me' : ''}"><td>${cdot(o)}${o.name}</td><td>${oa.pub ? E.WEAPONS.find(w => w.tier === oa.pub && !w.shield).ico + ' bậc ' + oa.pub : '-'}</td><td>${E.hasStrat(o) ? '☢️ có' : '-'}</td></tr>`; }).join('');
-  return `<h3>💣 Phát triển vũ khí</h3>${bld}${prog}${prod}${list}${strikes}
+  return `<h3>💣 Phát triển vũ khí</h3>${bld}${secCard}${prog}${prod}${list}${strikes}
   <h3>Cuộc đua vũ trang (công khai)</h3><table><tr><th>Nước</th><th>Vũ khí cao nhất đã lộ</th><th>Hạt nhân</th></tr>${race}</table>
   <p class="pv">Một nước chỉ lộ vũ khí khi thử nghiệm hoặc sử dụng. Hai bên cùng có vũ khí hạt nhân thì ít dám tuyên chiến (răn đe). Dùng bom hạt nhân khiến cả thế giới quay lưng.</p>
   <div class="row"><button data-a="rangeview">💥 Xem bãi thử</button></div>`;
@@ -437,6 +445,7 @@ $('#panel').addEventListener('click', ev => {
   else if (a === 'send' && P.vpVac) { toast('Chưa có Phó Tổng thống. Hãy tuyển ở Chợ nhân tài.'); }
   else if (a === 'send') { const to = $('#decTo').value, tx = $('#decTx').value.trim(); decTo = to; if (!tx) { toast('Hãy ghi nội dung chiến lược quốc gia.'); } else { const q = E.quote(W, P, to, tx); if (!q) { const r = E.decree(W, P, to, tx); decDraft = ''; toast(r.reply.split(String.fromCharCode(10))[0]); } else { pend = { to, tx, q }; decDraft = tx; } renderPanel(true); } }
   else if (a === 'menu') { menuOpen = !menuOpen; renderPanel(true); }
+  else if (a === 'sxgo') { sx.name = ($('#sxName') || {}).value || sx.name; const t0 = P.treasury, r = E.designSecret(W, P, sx.name, sx.pd, sx.pr, sx.ps); if (r === 'ok') toast('Đã khởi động dự án vũ khí bí mật.' + spent(t0)); else msg(r); renderPanel(true); }
   else if (a === 'mkt') { mktOpen = !mktOpen; renderPanel(true); }
   else if (a === 'hire') { const t0 = P.treasury, r = E.hireVP(W, P, +d.i); if (r === 'ok') { mktOpen = false; toast('Đã bổ nhiệm Phó Tổng thống mới.' + spent(t0)); } else msg(r); renderPanel(true); }
   else if (a === 'fire') { fireAsk = true; renderPanel(true); }
@@ -460,6 +469,7 @@ $('#panel').addEventListener('click', ev => {
 });
 $('#panel').addEventListener('input', ev => { if (ev.target.id === 'decTx') decDraft = ev.target.value;
   lastInput = Date.now(); const e = ev.target;
+  if (e.dataset.sx) { sx[e.dataset.sx] = +e.value; const nm = $('#sxName'); if (nm) sx.name = nm.value; renderPanel(true); return; }
   if (e.dataset.draft) { E.setDraft(P, +e.value / 100); const s = $('#dv'); if (s) s.textContent = Math.round(+e.value) + '%'; return; }
   if (e.dataset.bud) { E.setBudget(P, e.dataset.bud, +e.value / 100); E.MKEYS.forEach(k => { const s = $('#bv-' + k); if (s) s.textContent = Math.round(P.mins[k].budget * 100) + '%'; const r = document.querySelector(`[data-bud="${k}"]`); if (r && r !== e) r.value = Math.round(P.mins[k].budget * 100); }); const bs = $('#budsum'); if (bs) bs.innerHTML = `Đã chia <b>${Math.round(E.MKEYS.reduce((s, k) => s + P.mins[k].budget, 0) * 100)}%</b> nguồn thu thuế cho các bộ; phần còn lại vào ngân khố.`; }
   else if (e.dataset.tax) { P.tax[e.dataset.tax] = +e.value / 100; $('#tx-' + e.dataset.tax).textContent = e.value + '%'; }
