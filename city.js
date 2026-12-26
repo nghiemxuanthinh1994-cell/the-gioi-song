@@ -355,7 +355,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   for (let i = 0; i < nb; i++) { const x = 40 * sc + i * 70 * sc, y = h * .44, s = 18 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s, y + s * .6); ctx.lineTo(x, y - s * .6); ctx.lineTo(x + s, y + s * .6); ctx.fill(); ctx.fillStyle = '#3b3322'; ctx.beginPath(); ctx.moveTo(x - s * .22, y + s * .6); ctx.lineTo(x, y - s * .05); ctx.lineTo(x + s * .22, y + s * .6); ctx.fill(); if (i < T.Ba) { ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - s * .6); ctx.lineTo(x, y - s * 1.5); ctx.stroke(); ctx.fillStyle = flag; ctx.fillRect(x, y - s * 1.5, 9 * sc + Math.sin(t * 4 + i) * 1.5, 5 * sc); } }
   // trạng thái chuyển động theo từng nước
   let S = armyState[c.id]; if (!S) S = armyState[c.id] = { adv: 0, last: t, shots: [] };
-  const dt = Math.min(.1, Math.max(0, t - S.last)); S.last = t;
+  const dt = Math.min(.1, Math.max(0, t - S.last)); S.last = t; S.eng = en ? Math.min(1, (S.eng || 0) + dt * .25) : 0;   // tiến vào mặt trận dần dần
   const target = en ? .5 + Math.max(-.3, Math.min(.3, (war.a === c.id ? war.score : -war.score) * .08)) : 0; // đường tiến tới (tỉ lệ chiều rộng)
   S.adv += (target - S.adv) * Math.min(1, dt * .8);
   const frontX = en ? w * (.12 + S.adv * .78) : 0;
@@ -383,11 +383,13 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
         else if (L.k === 'msl') { x = side > 0 ? w * .08 + i * 44 * sc : w - (w * .08 + i * 44 * sc); moving = false; }
         else if (L.k === 'art') { x = side > 0 ? w * .12 + col2 * 40 * sc + row * 8 : w - (w * .12 + col2 * 40 * sc); moving = !!en && Math.abs(S.adv - target) > .02; }
         else if (en) { // chiến tranh: tiến sát mặt trận rồi dao động giao chiến
-          const depth = 16 * sc * col2 + row * 7 * sc, base = side > 0 ? frontX - 26 * sc - depth : w - frontX + 26 * sc + depth; x = base + Math.sin(t * 2.2 + seed) * 6 * sc; moving = true;
+          const depth = 16 * sc * col2 + row * 7 * sc, home = side > 0 ? 40 * sc + col2 * 14 * sc : w - 40 * sc - col2 * 14 * sc, base = side > 0 ? frontX - 22 * sc - depth : frontX + 22 * sc + depth;
+          const lunge = Math.abs(Math.sin(t * 1.6 + seed)) * 20 * sc * S.eng;   // lao vào đối phương rồi lùi lại, hai bên đối đầu
+          x = home + (base - home) * S.eng + (side > 0 ? lunge : -lunge); moving = true;
         } else { // thời bình: diễu hành qua lại trong khu của mình
           const span = w * .55, u = (t * (L.k === 'cav' ? 22 : L.k === 'tank' ? 16 : 14) * sc + seed * 30 + col2 * 30) % (2 * span), px = u < span ? u : 2 * span - u, dirR = u < span; x = 30 * sc + px; if (!dirR && side > 0) { /* quay đầu */ } if (side < 0) x = w - x; }
         const faceR = en ? side > 0 : (L.k === 'air' ? side > 0 : (() => { const span = w * .55, u = (t * (L.k === 'cav' ? 22 : L.k === 'tank' ? 16 : 14) * sc + seed * 30 + col2 * 30) % (2 * span); return u < span; })());
-        const flip = side > 0 ? !faceR : faceR;
+        const flip = en ? side < 0 : (side > 0 ? !faceR : faceR);   // khi giao tranh hai bên quay mặt vào nhau
         if (L.k === 'sub') { ctx.save(); ctx.globalAlpha = .75; }
         if (!drawSpr(ctx, L.k, Math.floor(ph * .8), x, y, hh, flip, tint)) fallbackUnit(ctx, L.k, x, y, sc * 1.1, ph, col, flip);
         if (L.k === 'sub') ctx.restore();
