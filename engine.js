@@ -29,16 +29,16 @@ const B = {
   mine:     { n: 'Mỏ khoáng sản',    cost: 60,  dur: 25,  priv: true },
   factory:  { n: 'Nhà máy',          cost: 150, dur: 45,  priv: true },
   market:   { n: 'Chợ & thương mại', cost: 80,  dur: 20,  priv: true },
-  school:   { n: 'Trường học',       cost: 120, dur: 30 },
-  hospital: { n: 'Bệnh viện',        cost: 150, dur: 40 },
-  infra:    { n: 'Đường & cảng',     cost: 100, dur: 40 },
-  barracks: { n: 'Doanh trại',       cost: 100, dur: 25 },
-  lab:      { n: 'Viện nghiên cứu',  cost: 200, dur: 60 },
-  arsenal:  { n: 'Xưởng vũ khí',     cost: 250, dur: 50 },
-  range:    { n: 'Bãi thử vũ khí',   cost: 200, dur: 40 },
-  matlab:   { n: 'Cơ sở vật liệu đặc biệt', cost: 300, dur: 60 },
-  stadium:  { n: 'Sân vận động',     cost: 250, dur: 50 },
-  airport:  { n: 'Sân bay',          cost: 300, dur: 60 },
+  school:   { n: 'Trường học',       cost: 250, dur: 30 },
+  hospital: { n: 'Bệnh viện',        cost: 300, dur: 40 },
+  infra:    { n: 'Đường & cảng',     cost: 300, dur: 50 },
+  barracks: { n: 'Doanh trại',       cost: 200, dur: 25 },
+  lab:      { n: 'Viện nghiên cứu',  cost: 600, dur: 75 },
+  arsenal:  { n: 'Xưởng vũ khí',     cost: 700, dur: 70 },
+  range:    { n: 'Bãi thử vũ khí',   cost: 600, dur: 60 },
+  matlab:   { n: 'Cơ sở vật liệu đặc biệt', cost: 1200, dur: 90 },
+  stadium:  { n: 'Sân vận động',     cost: 1500, dur: 90 },
+  airport:  { n: 'Sân bay',          cost: 2000, dur: 120 },
 };
 const BKEYS = Object.keys(B);
 const PRIV = BKEYS.filter(k => B[k].priv);
@@ -270,7 +270,9 @@ const isP = (W, c) => c.id === W.player && !W.god;
 /* ───────── Mô phỏng một ngày ───────── */
 const hcap = (c, t) => (12 + 20 * t.b.house) * (1 + eff(c, 'popCap'));
 function qn(t, ty) { let n = 0; for (const q of t.q) if (q.ty === ty) n++; return n; }
-const bcost = (t, ty) => B[ty].cost * (1 + 0.07 * t.b[ty]);
+// Giá công trình nhà nước tăng theo quy mô quốc gia (đất nước càng lớn, công trình càng đồ sộ và đắt)
+const priceIdx = c => c && c.tot ? Math.min(60, 1 + c.tot.P / 400) : 1;
+const bcost = (t, ty) => B[ty].cost * (1 + 0.07 * t.b[ty]) * (B[ty].priv || !CURW ? 1 : priceIdx(CURW.countries[t.cid]));
 
 let CURW = null;
 function W_EV(c) { const ev = CURW && CURW.ev; if (!ev) return null; return { soon: ev.host == null && CURW.day >= ev.next - 1825 && CURW.day < ev.next + 30 }; }
@@ -296,13 +298,14 @@ const noise = (W, c) => (100 - c.leader.iq) / 100 * 2.2 * R(W);
 
 let URG = false;
 let SRC = '';
+const boostMul = (W, c) => 1 + (c.evBoost && c.evBoost.until > W.day ? c.evBoost.v : 0) + (c.boosts || []).reduce((s, b) => s + (b.until > W.day ? b.v : 0), 0);
 function startBuild(W, c, t, ty, pub, durMul) {
   if (URG) durMul = (durMul || 1) * 0.5;
   const dur = Math.max(2, Math.ceil(B[ty].dur / (1 + eff(c, 'build')) * (durMul || 1)));
   const q = { ty, fin: W.day + dur, pub: !!pub, from: W.day, urg: URG ? 1 : 0 }; t.q.push(q);
   if (pub) {   // sổ theo dõi công việc nhà nước đã giao
     q.id = W.qid = (W.qid || 0) + 1; const js = c.jobs || (c.jobs = []);
-    js.push({ id: q.id, ty, cid: t.id, cn: t.name, from: W.day, src: SRC || (URG ? 'Lệnh trực tiếp' : 'Bộ tự khởi công'), done: 0 });
+    js.push({ id: q.id, ty, cid: t.id, cn: t.name, from: W.day, src: SRC || (URG ? 'Lệnh trực tiếp' : 'Bộ tự khởi công'), done: 0, owner: c.vp ? c.vp.name : '' });
     while (js.length > 40) { const i = js.findIndex(j => j.done); js.splice(i < 0 ? 0 : i, 1); }
   }
 }
@@ -347,7 +350,7 @@ function stepCountry(W, c) {
 
   // kinh tế & thuế
   const service = P * 0.6 * (1 + 0.1 * Math.min(T.Mk, T.nc * 3)) * gov;
-  const gdp = (Math.min(foodP, foodNeed * 2) * 1.5 + matsP * 2 + Math.min(goodsP, goodsNeed * 2) * 5 + service) * (c.evBoost && c.evBoost.until > W.day ? 1 + c.evBoost.v : 1);
+  const gdp = (Math.min(foodP, foodNeed * 2) * 1.5 + matsP * 2 + Math.min(goodsP, goodsNeed * 2) * 5 + service) * boostMul(W, c);
   const rate = c.tax.inc * .55 + c.tax.corp * .45;
   const rev = gdp * rate * (1 + eff(c, 'taxEff')) * (0.7 + 0.3 * st.stab / 100);
   const net = gdp * (1 - rate) * (1 - c.tax.corp * 0.2);
@@ -780,7 +783,22 @@ function buildCost(W, c, ty) { const s = siteFor(W, c, ty); if (!s.city) return 
 function applyAct(W, c, a) {
   URG = true; try { return applyAct0(W, c, a); } finally { URG = false; }
 }
+const INITS = [
+  { id: 'nongnghiep', n: 'Chiến dịch khuyến nông, mở rộng thủy lợi', d: 'Tăng sản lượng lương thực, nông dân thêm thu nhập.' },
+  { id: 'khucn', n: 'Khu công nghiệp thí điểm, ưu đãi doanh nghiệp', d: 'Doanh nghiệp mở rộng sản xuất, thêm việc làm.' },
+  { id: 'dulich', n: 'Chương trình du lịch và dịch vụ quốc gia', d: 'Du khách mang ngoại tệ, dịch vụ phát triển.' },
+  { id: 'hocbong', n: 'Quỹ học bổng và đào tạo nghề', d: 'Lao động có tay nghề, năng suất tăng.' },
+  { id: 'cairach', n: 'Cải cách hành chính một cửa', d: 'Giảm thủ tục, doanh nghiệp tiết kiệm chi phí.' },
+  { id: 'xuatkhau', n: 'Xúc tiến thương mại và xuất khẩu', d: 'Mở thêm thị trường cho hàng hóa trong nước.' },
+  { id: 'dienluc', n: 'Chương trình điện khí hóa nông thôn', d: 'Vùng xa có điện, sản xuất và đời sống cải thiện.' },
+  { id: 'khoinghiep', n: 'Quỹ khởi nghiệp cho người trẻ', d: 'Doanh nghiệp nhỏ mọc lên, kinh tế sôi động hơn.' },
+];
 function applyAct0(W, c, a) {
+  if (a.t === 'init') {
+    if (c.initAt && c.initAt[a.id] > W.day) return 'Sáng kiến này vừa làm rồi.'; const cost = Math.min(a.cost, Math.round(c.treasury)); if (c.treasury < a.cost) return `Ngân khố không đủ ${a.cost}.`;
+    c.treasury -= a.cost; (c.boosts = c.boosts || []).push({ id: a.id, until: W.day + 365, v: a.v }); (c.initAt = c.initAt || {})[a.id] = W.day + 365;
+    c.boosts = c.boosts.filter(b => b.until > W.day); logEv(W, `💡 ${c.name} triển khai sáng kiến: ${INITS.find(x => x.id === a.id).n} (GDP +${Math.round(a.v * 100)}% một năm).`, c.id, isP(W, c)); return 'ok';
+  }
   if (a.t === 'multi') return a.a.forEach(x => applyAct(W, c, x));
   if (a.t === 'budget') setBudget(c, a.m, c.mins[a.m].budget + a.d);
   else if (a.t === 'mission') { c.mins[a.m].mission = a.i; calcFx(c); }
@@ -800,6 +818,7 @@ function setBudget(c, k, v) {
   if (s > 0.95) { const f = (0.95 - v) / (s - v); for (const x of MKEYS) if (x !== k) c.mins[x].budget *= f; }
 }
 function doAdvice(W, c, i) {
+  if (c.vpVac) return 'Chưa có Phó Tổng thống.';
   const L = vpAdvise(W, c, 'preview'), x = L[i]; if (!x) return 'Việc này không còn nữa.';
   applyAct(W, c, x.act); { const rc = vpRec(c); rc.given++; rc.done++; } (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: '💡 Giao việc: ' + x.text.split('. Đề xuất')[0], reply: 'Quân sư ' + vpOf(c).name + ': Tuân lệnh chủ công. Việc này là hỏa tốc, thần cho làm gấp, công trình xong nhanh gấp đôi.', ok: true }); if (c.mail.length > 30) c.mail.shift(); return 'ok';
 }
@@ -881,7 +900,7 @@ function orderBuild(W, c, t, ty) {
 }
 function orderBuildNow(W, c, t, ty) { URG = true; if (!SRC) SRC = 'Lệnh trực tiếp'; try { return orderBuild(W, c, t, ty); } finally { URG = false; SRC = ''; } }
 function jobList(W, c) {
-  return (c.jobs || []).filter(j => !j.done).slice().reverse().map(j => { const t = W.cities[j.cid], q = t && t.q.find(x => x.id === j.id); const tot = q ? Math.max(1, q.fin - q.from) : 1, left = q ? Math.max(0, q.fin - W.day) : 0; return { ...j, name: B[j.ty].n, pct: j.done ? 100 : q ? Math.round((tot - left) / tot * 100) : 100, left: Math.ceil(left), crew: q ? q.crew || 0 : 0, lost: !q }; }).filter(j => !j.lost);
+  return (c.jobs || []).filter(j => !j.done).slice().reverse().map(j => { const t = W.cities[j.cid], q = t && t.q.find(x => x.id === j.id); const tot = q ? Math.max(1, q.fin - q.from) : 1, left = q ? Math.max(0, q.fin - W.day) : 0; return { ...j, name: B[j.ty].n, owner: j.owner || '', pct: j.done ? 100 : q ? Math.round((tot - left) / tot * 100) : 100, left: Math.ceil(left), crew: q ? q.crew || 0 : 0, lost: !q }; }).filter(j => !j.lost);
 }
 function setResearch(c, id) { if (TECH[id] && !c.tech.have[id] && TECH[id].req.every(q => c.tech.have[q])) { c.tech.cur = id; return 'ok'; } return 'Chưa đủ điều kiện.'; }
 
@@ -889,14 +908,14 @@ function setResearch(c, id) { if (TECH[id] && !c.tech.have[id] && TECH[id].req.e
 // cost: g = hàng hóa, m = nguyên liệu, s = vật liệu đặc biệt, t = ngân khố, cho mỗi đơn vị (lô) chế tạo
 const WEAPONS = [
   { id: 'w1', n: 'Nỏ liên châu',     ico: '🏹', tier: 1, tech: null,  rd: 80,    days: 40,  cost: { g: 2,  m: 1,  s: 0,  t: 10 },   pow: 1,  strat: null },
-  { id: 'w2', n: 'Súng hỏa mai',     ico: '🔫', tier: 2, tech: 'qs2', rd: 300,   days: 70,  cost: { g: 3,  m: 2,  s: 0,  t: 25 },   pow: 2.5, strat: null },
-  { id: 'w3', n: 'Pháo binh',        ico: '💣', tier: 3, tech: 'vk1', rd: 800,   days: 100, cost: { g: 5,  m: 4,  s: 0,  t: 60 },   pow: 6,  strat: { dmg: .04, rad: .08, stab: 3 } },
-  { id: 'w4', n: 'Xe tăng',          ico: '🛡️', tier: 3, tech: 'qs3', rd: 1500,  days: 120, cost: { g: 8,  m: 6,  s: 0,  t: 120 },  pow: 12, strat: null },
-  { id: 'w5', n: 'Máy bay ném bom',  ico: '✈️', tier: 4, tech: 'vk2', rd: 2500,  days: 150, cost: { g: 10, m: 6,  s: 1,  t: 150 },  pow: 10, strat: { dmg: .09, rad: .20, stab: 6 } },
-  { id: 'w6', n: 'Tên lửa tầm xa',   ico: '🚀', tier: 5, tech: 'vk3', rd: 6000,  days: 220, cost: { g: 14, m: 8,  s: 3,  t: 350 },  pow: 6,  strat: { dmg: .16, rad: .35, stab: 10 } },
-  { id: 'w7', n: 'Bom nguyên tử',    ico: '☢️', tier: 6, tech: 'vk4', rd: 15000, days: 360, cost: { g: 20, m: 12, s: 15, t: 900 },  pow: 0,  strat: { dmg: .38, rad: .65, stab: 30 }, nuke: true, needMt: 1 },
-  { id: 'w8', n: 'Bom nhiệt hạch',   ico: '🌋', tier: 7, tech: 'vk5', rd: 40000, days: 540, cost: { g: 30, m: 20, s: 60, t: 2500 }, pow: 0,  strat: { dmg: .72, rad: .92, stab: 50 }, nuke: true, needMt: 2 },
-  { id: 'w9', n: 'Lá chắn đánh chặn', ico: '📡', tier: 5, tech: 'vk3', rd: 5000,  days: 200, cost: { g: 10, m: 6,  s: 4,  t: 300 },  pow: 0,  strat: null, shield: true },
+  { id: 'w2', n: 'Súng hỏa mai',     ico: '🔫', tier: 2, tech: 'qs2', rd: 500,   days: 70,  cost: { g: 3,  m: 2,  s: 0,  t: 40 },   pow: 2.5, strat: null },
+  { id: 'w3', n: 'Pháo binh',        ico: '💣', tier: 3, tech: 'vk1', rd: 25000,   days: 100, cost: { g: 5,  m: 4,  s: 0,  t: 600 },   pow: 6,  strat: { dmg: .04, rad: .08, stab: 3 } },
+  { id: 'w4', n: 'Xe tăng',          ico: '🛡️', tier: 3, tech: 'qs3', rd: 60000,  days: 120, cost: { g: 8,  m: 6,  s: 0,  t: 1500 },  pow: 12, strat: null },
+  { id: 'w5', n: 'Máy bay ném bom',  ico: '✈️', tier: 4, tech: 'vk2', rd: 200000,  days: 150, cost: { g: 10, m: 6,  s: 1,  t: 4000 },  pow: 10, strat: { dmg: .09, rad: .20, stab: 6 } },
+  { id: 'w6', n: 'Tên lửa tầm xa',   ico: '🚀', tier: 5, tech: 'vk3', rd: 3000000,  days: 220, cost: { g: 14, m: 8,  s: 3,  t: 80000 },  pow: 6,  strat: { dmg: .16, rad: .35, stab: 10 } },
+  { id: 'w7', n: 'Bom nguyên tử',    ico: '☢️', tier: 6, tech: 'vk4', rd: 40000000, days: 360, cost: { g: 20, m: 12, s: 40, t: 4000000 },  pow: 0,  strat: { dmg: .38, rad: .65, stab: 30 }, nuke: true, needMt: 1 },
+  { id: 'w8', n: 'Bom nhiệt hạch',   ico: '🌋', tier: 7, tech: 'vk5', rd: 600000000, days: 540, cost: { g: 30, m: 20, s: 150, t: 60000000 }, pow: 0,  strat: { dmg: .72, rad: .92, stab: 50 }, nuke: true, needMt: 2 },
+  { id: 'w9', n: 'Lá chắn đánh chặn', ico: '📡', tier: 5, tech: 'vk3', rd: 1000000,  days: 200, cost: { g: 10, m: 6,  s: 4,  t: 30000 },  pow: 0,  strat: null, shield: true },
 ];
 const WP = {}; WEAPONS.forEach(w => WP[w.id] = w);
 // hướng thiết kế: đánh đổi giữa sức phá, độ lan, độ chính xác và giá
@@ -1033,7 +1052,7 @@ function aiArms(W, c) {
   // nghiên cứu
   if (!a.prog && T.L >= 1 && R(W) < .2 + intent * .5) {
     const c2 = WEAPONS.filter(w => !a.have[w.id] && wOK(c, w) && (!w.needMt || T.Mt >= w.needMt)).sort((x, y) => x.tier - y.tier)[0];
-    if (c2 && c.treasury > c2.rd * 3) startRD(W, c, c2.id, amb > .6 ? 'pow' : iq > .7 ? 'acc' : 'mass');
+    if (c2 && c.treasury > c2.rd * 3 && (!c2.nuke || amb > (c2.tier >= 7 ? .6 : .45))) startRD(W, c, c2.id, amb > .6 ? 'pow' : iq > .7 ? 'acc' : 'mass');
   }
   const want = WEAPONS.some(w => a.have[w.id] && w.tier >= 2) || !!a.prog;
   const nuc = a.prog && WP[a.prog.id].nuke || WEAPONS.some(w => w.nuke && a.have[w.id]);
@@ -1146,12 +1165,31 @@ const VPN = ['Lê Minh Khang', 'Trần Bảo An', 'Nguyễn Thu Hà', 'Phạm Qu
 const VPNAME = 'Gia Cát Lượng (Khổng Minh)';
 const VPALT = ['Tư Mã Ý (Trọng Đạt)', 'Chu Du (Công Cẩn)', 'Bàng Thống (Sĩ Nguyên)', 'Quách Gia (Phụng Hiếu)', 'Tuân Úc (Văn Nhược)', 'Lục Tốn (Bá Ngôn)', 'Pháp Chính (Hiếu Trực)', 'Giả Hủ (Văn Hòa)'];
 const vpRec = c => { const v = vpOf(c); return v.rec || (v.rec = { given: 0, done: 0, fail: 0, since: 0 }); };
-function fireVP(W, c) {   // sa thải Phó Tổng thống, bổ nhiệm người mới (kỹ năng ngẫu nhiên)
-  const old = vpOf(c), r = vpRec(c), pool = VPALT.filter(n => n !== old.name);
-  const nm = pool[Math.floor(R(W) * pool.length)], sk = Math.round(55 + R(W) * 35);
-  c.vp = { name: nm, skill: sk, rec: { given: 0, done: 0, fail: 0, since: W.day } };
-  (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: 'Sa thải Phó Tổng thống', reply: `Chủ tịch đã sa thải ${old.name} (đã giao ${r.given} việc, làm được ${r.done}, không làm được ${r.fail}). Bổ nhiệm ${nm}, năng lực ${sk}.`, ok: true });
-  logEv(W, `🔥 Sa thải ${old.name}. ${nm} nhậm chức Phó Tổng thống (năng lực ${sk}).`, c.id, isP(W, c)); return 'ok';
+const VPMORE = ['Tuân Du (Công Đạt)', 'Trình Dục (Trọng Đức)', 'Lỗ Túc (Tử Kính)', 'Từ Thứ (Nguyên Trực)', 'Mã Lương (Quý Thường)', 'Tưởng Uyển (Công Diễm)', 'Hứa Du (Tử Viễn)', 'Lưu Diệp (Tử Dương)'];
+const hs = (a, b, c) => { const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7 + 1.3) * 43758.5453; return s - Math.floor(s); };
+function fireVP(W, c) {   // sa thải: chức Phó Tổng thống bỏ trống, phải lên Chợ nhân tài tuyển người mới
+  if (c.vpVac) return 'Đang trống chức Phó Tổng thống.';
+  const old = vpOf(c), r = vpRec(c), act = (c.jobs || []).filter(j => !j.done).length;
+  c.vpVac = 1; c.vpHand = { from: old.name, n: act };
+  c.vp = { name: 'Chưa có', skill: 0, rec: { given: 0, done: 0, fail: 0, since: W.day } };
+  (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: 'Sa thải Phó Tổng thống', reply: `Chủ tịch đã sa thải ${old.name} (đã giao ${r.given} việc, làm được ${r.done}, không làm được ${r.fail}). Chức Phó Tổng thống đang trống${act ? `, ${act} công trình dở dang chờ người mới tiếp quản` : ''}. Hãy tuyển tại Chợ nhân tài.`, ok: true });
+  logEv(W, `🔥 Sa thải ${old.name}. Chức Phó Tổng thống đang trống, cần tuyển ở Chợ nhân tài.`, c.id, isP(W, c)); return 'ok';
+}
+// Chợ nhân tài: 6 ứng viên, làm mới mỗi 180 ngày; trả càng cao thì càng giỏi
+function vpMarket(W, c) {
+  const ep = Math.floor(W.day / 180), pool = VPALT.concat(VPMORE, [VPNAME]), pi = priceIdx(c);
+  const ord = pool.map((n, k) => [hs(W.seed || 1, ep * 31 + c.id, k + 5), n]).sort((a, b) => a[0] - b[0]).slice(0, 6);
+  return ord.map(([, n], i) => { const sk = Math.round(40 + hs(W.seed || 1, ep * 17 + c.id, i + 50) * 55); return { i, name: n, skill: sk, price: Math.max(20, Math.round(.5 * sk * sk * pi / 10) * 10) }; }).sort((a, b) => a.skill - b.skill);
+}
+function hireVP(W, c, idx) {
+  if (!c.vpVac) return 'Đã có Phó Tổng thống. Muốn thay người, hãy sa thải trước.';
+  const m = vpMarket(W, c).find(x => x.i === idx); if (!m) return 'Ứng viên không còn nữa.';
+  if (c.treasury < m.price) return `Ngân khố không đủ ${m.price}.`;
+  c.treasury -= m.price; const h = c.vpHand || { from: 'người cũ', n: 0 };
+  c.vp = { name: m.name, skill: m.skill, rec: { given: 0, done: 0, fail: 0, since: W.day } }; c.vpVac = 0; c.vpHand = null;
+  let nj = 0; for (const j of c.jobs || []) if (!j.done) { j.owner = m.name; nj++; }
+  (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: 'Bổ nhiệm Phó Tổng thống', reply: `${m.name} nhậm chức (năng lực ${m.skill}, phí tuyển ${m.price}), tiếp quản ${nj} việc dở dang của ${h.from}.`, ok: true });
+  logEv(W, `🧑‍💼 ${m.name} nhậm chức Phó Tổng thống (năng lực ${m.skill}), tiếp quản ${nj} việc của ${h.from}.`, c.id, isP(W, c)); return 'ok';
 }
 const vpOf = c => { if (!c.vp) c.vp = { name: VPNAME, skill: 70 }; else if (VPN.includes(c.vp.name)) c.vp.name = VPNAME; return c.vp; };
 const MKW = { nong: /nong nghiep/, congthuong: /cong thuong/, giaoduc: /giao duc/, yte: /\by te\b/, xaydung: /xay dung|giao thong/, quocphong: /quoc phong|quan doi/, khoahoc: /khoa hoc/, ngoaigiao: /ngoai giao/ };
@@ -1191,6 +1229,7 @@ function escalate(W, c, mk, clause, fails) {
 // Phó Tổng thống họp bàn, rà soát tình hình rồi đề xuất những việc nên làm (hiện ở mục Góp ý)
 const ADV_TOPICS = { xd: 'Xây dựng / nhà ở', kt: 'Kinh tế / sản xuất', xh: 'Xã hội (giáo dục, y tế)', kh: 'Khoa học', qs: 'Quân sự', tm: 'Thương mại' };
 function vpAdvise(W, c, topic) {
+  if (c.vpVac) return topic === 'preview' ? [] : { n: 0, reply: 'Chưa có Phó Tổng thống.' };
   const v = vpOf(c), T = c.tot, r = c.r, st = c.stat, cs = (W.byC[c.id] || []).slice().sort((x, y) => y.pop - x.pop), big = cs[0];
   if (!T || !r || !big) return topic === 'preview' ? [] : { n: 0, reply: `Phó Tổng thống ${v.name}: Chưa có đủ số liệu để bàn.` };
   if (topic !== 'preview') W.sug = W.sug.filter(s => s.min !== 'vp');
@@ -1220,7 +1259,12 @@ function vpAdvise(W, c, topic) {
   if (partners(c) < maxPartners(c)) { const o = W.countries.find(x => !x.dead && x.id !== c.id && !c.trade[x.id] && !atWar(W, c.id, x.id) && (c.rel[x.id] || 0) >= 0 && partners(x) < maxPartners(x)); if (o) add(5, `Còn chỗ cho thêm đối tác thương mại. Đề xuất ký hiệp định thương mại với ${o.name}.`, { t: 'trade', o: o.id }); }
   if (c.treasury > 4000 && L.length < 3) add(4, `Ngân khố đang dư ${money(c.treasury)} mà chưa dùng. Hãy chọn công trình trọng yếu dưới đây (giá từng loại, tự chọn thành phố hợp lý) để phát triển toàn diện.`, { t: 'menu' });
   if (c.treasury < 100 && c.tax.corp < .3) add(7, `Ngân khố chỉ còn ${money(c.treasury)}. Đề xuất tăng thuế doanh nghiệp thêm 3%.`, { t: 'tax', k: 'corp', d: .03 });
-  L.sort((x, y) => y.score - x.score); if (topic === 'preview') return L.slice(0, 8);
+  if (v.skill >= 45) {   // sáng kiến của Phó Tổng thống: càng giỏi càng nhiều và càng hiệu quả
+    const n = v.skill >= 85 ? 3 : v.skill >= 65 ? 2 : 1, gain = +(.02 + v.skill / 1000).toFixed(3), cost = Math.max(100, Math.round(c.treasury * .03));
+    const ok = INITS.filter(x => !(c.initAt && c.initAt[x.id] > W.day)).slice((Math.floor(W.day / 90) + c.id) % 2, 20).slice(0, n);
+    for (const x of ok) add(5, `Sáng kiến: ${x.n}. ${x.d} Tăng GDP khoảng ${Math.round(gain * 100)}% trong 1 năm, chi ${money(cost)} (3% ngân khố).`, { t: 'init', id: x.id, v: gain, cost });
+  }
+  L.sort((x, y) => y.score - x.score); if (topic === 'preview') return L.slice(0, 9);
   const top = L.filter(x => !topic || topic === 'all' || x.topic === topic).slice(0, 5);
   for (const x of top) mkSug(W, 'vp', c, x.text, x.act);
   const reply = top.length ? `Quân sư ${v.name}: Thần đã xét thiên thời, địa lợi, nhân hòa của nước ta, xin dâng ${top.length} kế sách để chủ công định đoạt:\n` + top.map((x, i) => `${i + 1}. ${x.text}`).join('\n') : `Phó Tổng thống ${v.name}: Về mảng ${topic && ADV_TOPICS[topic] ? ADV_TOPICS[topic].toLowerCase() : 'này'}, hiện chưa có việc gì cần đề xuất thêm.`;
@@ -1229,6 +1273,7 @@ function vpAdvise(W, c, topic) {
 }
 // Tờ trình: Quân sư tính trước quy mô và phí ngân khố của công văn (chạy thử trên bản sao thế giới), rồi báo để Chủ tịch duyệt
 function quote(W, c, mk, text) {
+  if (c.vpVac) return { text: 'Chưa có Phó Tổng thống để nhận việc. Hãy tuyển người ở Chợ nhân tài.', spent: 0, ok: false, t0: c.treasury };
   let cp; try { cp = load(save(W)); } catch (er) { return null; }
   const cc = cp.countries[c.id], t0 = cc.treasury, q0 = new Map(cp.cities.map(t => [t.id, t.q.length])), v = vpOf(c);
   URG = true; let r; try { r = decree(cp, cc, mk, text, true); } finally { URG = false; }
@@ -1242,6 +1287,7 @@ function quote(W, c, mk, text) {
   return { text: text2, spent, ok: r.ok && !bad, t0 };
 }
 function decreeVP(W, c, text) {
+  if (c.vpVac) return { ok: false, reply: 'Chưa có Phó Tổng thống để nhận việc. Hãy tuyển người ở Chợ nhân tài.' };
   const v = vpOf(c), parts = String(text).split(/[.;\n]+|,\s+|\s+(?:và|va)\s+|\s+(?:rồi|roi)\s+|\s+(?:sau đó|sau do)\s+/i).map(s => s.trim()).filter(Boolean);
   const lines = []; let last = null, lastVerb = '', okN = 0, tot = 0, esc2 = 0;
   for (let p of parts) {
@@ -1306,7 +1352,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  fireVP, vpRec, VPALT, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  vpMarket, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

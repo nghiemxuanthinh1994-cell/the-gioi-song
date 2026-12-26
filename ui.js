@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const { GW, GH, SEA } = Engine, E = Engine;
 const SAVE_KEY = 'tgs_save_v3', SC = 6; // SC: số điểm ảnh mỗi ô của lớp nền
-let advT = 'all', pend = null, fireAsk = false, menuOpen = false;
+let advT = 'all', pend = null, fireAsk = false, menuOpen = false, mktOpen = false;
 const spent = t0 => { const d = Math.round(t0 - P.treasury); return d > 0 ? ` Ngân khố chi ${fmt(d)}, còn ${fmt(P.treasury)}.` : ''; };
 const GAME_SPEED = 7 / 60; // tốc độ mặc định duy nhất: 1 phút thật = 1 tuần game (7 ngày / 60 giây)
 const TABS = [['ov', '🏛️ Tổng quan'], ['pj', '🏗️ Tiến độ'], ['mn', '📋 Bộ ngành'], ['ec', '💰 Kinh tế'], ['tr', '🚢 Thương mại'], ['ml', '⚔️ Quân đội'], ['wp', '💣 Vũ khí'], ['sc', '🔬 Khoa học'], ['dp', '🌐 Ngoại giao'], ['wd', '🏆 Thế giới'], ['ct', '🏙️ Thành phố'], ['lg', '📜 Nhật ký']];
@@ -231,7 +231,7 @@ function pJobs() {
   const c = P;
   const jl = E.jobList(W, c).slice(0, 14), act = jl.filter(j => !j.done && !j.lost);
   const jobsCard = `<div class="card"><b>📋 Tiến độ công việc đã giao</b> <span class="mut" style="font-size:12px">${act.length ? act.length + ' việc đang thi công, trung bình ' + Math.round(act.reduce((s, j) => s + j.pct, 0) / act.length) + '%' : 'không có việc đang làm'}</span>
-    ${jl.length ? jl.map(j => `<div class="row" style="flex-wrap:wrap;gap:4px"><span class="lbl" style="width:150px">${j.done ? '✅' : j.lost ? '❌' : '🏗️'} ${esc(j.name)} · ${esc(j.cn)}</span>${bar(j.pct, 100)}<span class="val" style="width:110px">${j.done ? 'xong ngày ' + j.done : j.lost ? 'đã hủy' : j.pct + '% · còn ' + j.left + 'd' + (j.crew ? ' 👷' + j.crew : '')}</span><span class="pv" style="width:100%;margin:0 0 4px">${esc(j.src)}</span></div>`).join('') : '<p class="mut">Chưa có công trình nhà nước nào. Vào tab Bộ ngành để ban hành chiến lược hoặc chọn việc Khổng Minh đề xuất.</p>'}</div>`;
+    ${jl.length ? jl.map(j => `<div class="row" style="flex-wrap:wrap;gap:4px"><span class="lbl" style="width:150px">${j.done ? '✅' : j.lost ? '❌' : '🏗️'} ${esc(j.name)} · ${esc(j.cn)}</span>${bar(j.pct, 100)}<span class="val" style="width:110px">${j.done ? 'xong ngày ' + j.done : j.lost ? 'đã hủy' : j.pct + '% · còn ' + j.left + 'd' + (j.crew ? ' 👷' + j.crew : '')}</span><span class="pv" style="width:100%;margin:0 0 4px">${esc(j.src)}${j.owner ? ' · phụ trách: ' + esc(j.owner) : ''}</span></div>`).join('') : '<p class="mut">Chưa có công trình nhà nước nào. Vào tab Bộ ngành để ban hành chiến lược hoặc chọn việc Khổng Minh đề xuất.</p>'}</div>`;
   return jobsCard;
 }
 function pMins() {
@@ -256,8 +256,11 @@ function pMins() {
   <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><button class="pri" data-a="send">🧭 Ban hành chiến lược</button><span class="mut" style="font-size:12px">Phó Tổng thống nhận việc chung rồi giao đúng bộ; hoặc chọn thẳng một bộ.</span></div>
   <div class="pv">Gợi ý (gửi Phó Tổng thống được nhiều việc một lúc, ví dụ "xây 2 trang trại và 1 chợ, nghiên cứu Đường sắt"): "xây 3 nhà máy" · "tăng ngân sách" · "đặt 20% ngân sách" · "dốc toàn lực" · "nghiên cứu Đường sắt" · "ký thương mại với Arnia" · "nghiên cứu Bom nguyên tử, chính xác" · "sản xuất 5 Tên lửa tầm xa" · "thử nghiệm Pháo binh" · "lập thành phố mới"</div></div>${mail ? '<h3>Hộp thư</h3>' + mail : ''}`;
   const vp = E.vpOf(c), rc = E.vpRec(c), bad = rc.given >= 3 && rc.fail / rc.given > .35;
-  const vpCard = `<div class="card" style="${bad ? 'border:1px solid #ff6b6b' : ''}"><div class="row"><span style="font-size:24px">🧑‍💼</span><div class="sp"><b>Phó Tổng thống ${esc(vp.name)}</b> <span class="mut">· năng lực ${vp.skill}</span><div class="pv" style="margin:0">Mệnh lệnh của Chủ tịch là việc phải làm. Đã nhận ${rc.given} việc, làm được ${rc.done}, không làm được ${rc.fail}${rc.given ? ' (' + Math.round(rc.fail / rc.given * 100) + '% hỏng)' : ''}.${bad ? ' ⚠️ Làm việc kém, nên cân nhắc thay người.' : ''}</div></div>${fireAsk ? '<button class="pri" data-a="fireyes" style="background:#c0392b">Xác nhận sa thải</button><button data-a="fireno">Giữ lại</button>' : '<button data-a="fire">🔥 Sa thải</button>'}</div></div>`;
-  return `${vpCard}${pendCard}${advMenu}${compose}<div class="card row"><label><input type="checkbox" data-a="auto" ${c.auto ? 'checked' : ''}> 🤖 Cố vấn tự điều hành (ngân sách, thuế, nhiệm vụ, nghiên cứu như một lãnh đạo AI)</label></div><h3>Góp ý từ các bộ</h3>${sug || '<p class="pv">Chưa có góp ý mới. Các bộ sẽ báo cáo hàng tháng.</p>'}
+  const vacant = !!c.vpVac, mk = E.vpMarket(W, c);
+  const vpCard = vacant ? `<div class="card" style="border:1px solid #ffb347"><div class="row"><span style="font-size:24px">🪑</span><div class="sp"><b>Chức Phó Tổng thống đang trống</b><div class="pv" style="margin:0">${c.vpHand && c.vpHand.n ? `Có ${c.vpHand.n} việc dở dang của ${esc(c.vpHand.from)}, người mới sẽ tiếp quản.` : ''} Chưa thể ban hành chiến lược hay nhận đề xuất. Hãy tuyển ở Chợ nhân tài bên dưới.</div></div></div></div>`
+    : `<div class="card" style="${bad ? 'border:1px solid #ff6b6b' : ''}"><div class="row"><span style="font-size:24px">🧑‍💼</span><div class="sp"><b>Phó Tổng thống ${esc(vp.name)}</b> <span class="mut">· năng lực ${vp.skill}</span><div class="pv" style="margin:0">Mệnh lệnh của Chủ tịch là việc phải làm. Đã nhận ${rc.given} việc, làm được ${rc.done}, không làm được ${rc.fail}${rc.given ? ' (' + Math.round(rc.fail / rc.given * 100) + '% hỏng)' : ''}.${bad ? ' ⚠️ Làm việc kém, nên cân nhắc thay người.' : ''}</div></div>${fireAsk ? '<button class="pri" data-a="fireyes" style="background:#c0392b">Xác nhận sa thải</button><button data-a="fireno">Giữ lại</button>' : '<button data-a="fire">🔥 Sa thải</button>'}</div></div>`;
+  const mktCard = vacant || mktOpen ? `<div class="card"><b>🏪 Chợ nhân tài</b> <span class="mut" style="font-size:12px">trả càng cao thì càng giỏi, người giỏi có nhiều sáng kiến hay · làm mới mỗi 180 ngày</span>${mk.map(m => `<div class="row" style="gap:6px;margin:4px 0;font-size:13px"><span class="lbl" style="width:170px">${esc(m.name)}</span><span style="width:96px">${bar(m.skill, 100)}</span><span class="val" style="width:46px">NL ${m.skill}</span><span class="val" style="width:70px">${fmt(m.price)}</span><button class="pri" data-a="hire" data-i="${m.i}" ${vacant && c.treasury >= m.price ? '' : 'disabled'}>Tuyển</button></div>`).join('')}${vacant ? '' : '<div class="pv">Muốn thay người, hãy sa thải Phó Tổng thống hiện tại rồi tuyển ở đây.</div>'}</div>` : `<div class="row" style="margin:4px 0"><button data-a="mkt">🏪 Xem Chợ nhân tài</button></div>`;
+  return `${vpCard}${mktCard}${pendCard}${advMenu}${compose}<div class="card row"><label><input type="checkbox" data-a="auto" ${c.auto ? 'checked' : ''}> 🤖 Cố vấn tự điều hành (ngân sách, thuế, nhiệm vụ, nghiên cứu như một lãnh đạo AI)</label></div><h3>Góp ý từ các bộ</h3>${sug || '<p class="pv">Chưa có góp ý mới. Các bộ sẽ báo cáo hàng tháng.</p>'}
   <h3>Phân bổ ngân sách</h3>
   <p class="pv" id="budsum">Đã chia <b>${Math.round(tot * 100)}%</b> nguồn thu thuế cho các bộ; phần còn lại vào ngân khố.</p>${ms}`;
 }
@@ -431,11 +434,14 @@ $('#panel').addEventListener('click', ev => {
   else if (a === 'build') { const t0 = P.treasury, r = E.orderBuildNow(W, P, W.cities[+d.c], d.k); if (r === 'ok') toast('Đã khởi công hỏa tốc.' + spent(t0)); else msg(r); }
   else if (a === 'sort') sortK = d.k;
   else if (a === 'god') { msg(E.godPower(W, P.id, d.w)); vbSig = ''; }
+  else if (a === 'send' && P.vpVac) { toast('Chưa có Phó Tổng thống. Hãy tuyển ở Chợ nhân tài.'); }
   else if (a === 'send') { const to = $('#decTo').value, tx = $('#decTx').value.trim(); decTo = to; if (!tx) { toast('Hãy ghi nội dung chiến lược quốc gia.'); } else { const q = E.quote(W, P, to, tx); if (!q) { const r = E.decree(W, P, to, tx); decDraft = ''; toast(r.reply.split(String.fromCharCode(10))[0]); } else { pend = { to, tx, q }; decDraft = tx; } renderPanel(true); } }
   else if (a === 'menu') { menuOpen = !menuOpen; renderPanel(true); }
+  else if (a === 'mkt') { mktOpen = !mktOpen; renderPanel(true); }
+  else if (a === 'hire') { const t0 = P.treasury, r = E.hireVP(W, P, +d.i); if (r === 'ok') { mktOpen = false; toast('Đã bổ nhiệm Phó Tổng thống mới.' + spent(t0)); } else msg(r); renderPanel(true); }
   else if (a === 'fire') { fireAsk = true; renderPanel(true); }
   else if (a === 'fireno') { fireAsk = false; renderPanel(true); }
-  else if (a === 'fireyes') { fireAsk = false; E.fireVP(W, P); toast('Đã sa thải Phó Tổng thống, bổ nhiệm người mới.'); renderPanel(true); }
+  else if (a === 'fireyes') { fireAsk = false; E.fireVP(W, P); mktOpen = true; toast('Đã sa thải Phó Tổng thống. Hãy tuyển người mới ở Chợ nhân tài.'); renderPanel(true); }
   else if (a === 'crew') { const t0 = P.treasury, r = E.addCrew(W, P, W.cities[+d.c], +d.i); if (r === 'ok') toast('Đã thêm đội nhân công, công trình xong sớm hơn.' + spent(t0)); else msg(r); renderPanel(true); }
   else if (a === 'mob') { const t0 = P.treasury, r = E.mobilize(W, P); if (r === 'ok') toast('Tổng động viên thành công.' + spent(t0)); else msg(r); renderPanel(true); }
   else if (a === 'approve' && pend) { const t0 = P.treasury, r = E.decree(W, P, pend.to, pend.tx); pend = null; decDraft = ''; toast(r.reply.split(String.fromCharCode(10))[0] + spent(t0) + ' Theo dõi tiến độ ở mục 📋 Tiến độ công việc.'); renderPanel(true); }
@@ -626,7 +632,7 @@ function checkOver() {
   $('#ovGod').onclick = () => { hideModal(); W.god = true; W.speed = GAME_SPEED; const o = W.countries.find(c => !c.dead); enterGod(o.id); renderSpeed(); };
 }
 function frame(now) {
-  const dt = Math.min(.25, (now - last) / 1000); last = now; checkOver();
+  const dt = Math.min(.25, (now - last) / 1000); last = now; checkOver(); if (W) E.setW(W);
   if (W && W.player >= 0 && W.speed > 0) {
     acc += dt * W.speed; const t0 = performance.now();
     while (acc >= 1 && performance.now() - t0 < 20) { E.stepDay(W); acc -= 1; }
