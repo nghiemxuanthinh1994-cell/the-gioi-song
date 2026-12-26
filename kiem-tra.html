@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>kiểm tra engine</title><pre id="o">chạy...</pre>
+<script src="engine.js"></script>
+<script>
+const E=Engine, q=new URLSearchParams(location.search), seed=+q.get('seed')||2027, years=+q.get('y')||10;
+const o=document.getElementById('o'); let out=[];
+const W=E.newWorld(seed);
+out.push('seed '+seed+' diện tích lục địa '+[0,1,2,3,4,5].map(k=>W.cities.filter(t=>t.cont===k).reduce((a,t)=>a+t.area,0)).join(','));
+E.begin(W,0,'Thử'); const t0=performance.now();
+for(let y=1;y<=years;y++){
+  for(let d=0;d<365;d++)E.stepDay(W);
+  if(y%Math.max(1,Math.floor(years/5))===0||y===years){
+    const al=W.countries.filter(c=>!c.dead);
+    out.push('--- năm '+y+' còn '+al.length+' nước; chiến tranh '+W.wars.length);
+    const rows=al.map(c=>({n:c.name,iq:c.leader.iq,pop:Math.round(c.tot.P),gdp:Math.round(c.gdp*365/1000)+'k',tr:Math.round(c.troops),tech:Object.keys(c.tech.have).length,tre:Math.round(c.treasury),on:W.cities.filter(t=>t.cid===c.id&&t.on).length,st:[c.stat.happy,c.stat.edu,c.stat.health,c.stat.infra].map(Math.round).join('/'),tp:Object.keys(c.trade).length,nc:c.tot.nc,tax:c.tax.inc.toFixed(2)})).sort((a,b)=>b.pop-a.pop);
+    rows.slice(0,5).concat(rows.slice(-3)).forEach(r=>out.push(JSON.stringify(r)));
+  }
+}
+const p=W.countries[0];
+out.push('Người chơi '+p.name+' food '+Math.round(p.food)+' goods '+Math.round(p.goods)+' mats '+Math.round(p.mats)+' '+JSON.stringify(p.r));
+W.log.slice(-10).forEach(l=>out.push('  '+Math.floor(l.d/365)+' '+l.t));
+const s=E.save(W);const W2=E.load(s);out.push('save KB '+Math.round(s.length/1024)+' load '+W2.countries.length+'/'+W2.cities.length);
+out.push('ms '+Math.round(performance.now()-t0));
+o.textContent=out.join('\n'); window.__DONE=true;
+</script>

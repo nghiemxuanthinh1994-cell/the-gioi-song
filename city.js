@@ -1,0 +1,396 @@
+/* city.js — cảnh thành phố đẳng cự (isometric) và khu quân sự */
+'use strict';
+let CN = 27, CC = 13;
+const TW = 64, TH = 32;
+const hr = (a, b, c) => { const s = Math.sin(a * 127.1 + b * 311.7 + (c || 0) * 74.7) * 43758.5453; return s - Math.floor(s); };
+const isRoad = (x, y) => x % 5 === 3 || y % 5 === 3;
+const isoP = (gx, gy) => [(gx - gy) * TW / 2, (gx + gy) * TH / 2];
+const BH = { house: 14, farm: 3, mine: 12, factory: 22, market: 13, school: 22, hospital: 22, lab: 18, infra: 9, barracks: 12, arsenal: 18, range: 6, matlab: 16, stadium: 16, airport: 10 };
+const lay = {};
+
+function layoutFor(id) {
+  const key = id + ':' + CN; if (lay[key]) return lay[key];
+  const cr = 4 + (CN - 27) * .2;   // bán kính khu lõi (nhà ở, chợ, trường, viện...) nở theo kích cỡ lưới
+  const L = { house: [], farm: [], mine: [], factory: [], barracks: [], market: [], school: [], hospital: [], lab: [], infra: [], arsenal: [], range: [], matlab: [], stadium: [], airport: [] }, core = [];
+  for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) {
+    if (isRoad(x, y)) continue;
+    const dx = x - CC, dy = y - CC, d = Math.hypot(dx, dy), a = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, j = hr(x, y, id) * 1.6;
+    let ty = null;
+    if (d >= cr - .5 && (a >= 300 || a < 60)) ty = 'farm';
+    else if (d >= cr + 1.5 && a >= 150 && a < 240) ty = 'mine';
+    else if (d >= cr + .5 && a >= 60 && a < 130) ty = 'factory';
+    else if (d >= cr + 4.5 && a >= 240 && a < 300) ty = a < 262 ? 'arsenal' : a < 280 ? 'range' : 'matlab';
+    else if (d >= cr + 1 && a >= 240 && a < 300) ty = 'barracks';
+    else if (d >= cr + 3 && a >= 130 && a < 150) ty = 'airport';
+    if (ty) L[ty].push([x, y, d + j]); else core.push([x, y, d + j]);
+  }
+  const pat = ['house', 'house', 'market', 'house', 'school', 'house', 'infra', 'house', 'hospital', 'house', 'market', 'house', 'lab', 'house', 'house', 'stadium'];
+  core.sort((p, q) => p[2] - q[2]);
+  core.forEach((t, i) => L[pat[i % pat.length]].push(t));
+  for (const k in L) L[k].sort((p, q) => p[2] - q[2]);
+  const occupiedAll = new Set(); for (const k in L) for (const t of L[k]) occupiedAll.add(t[0] + t[1] * CN);
+  return lay[key] = { L, all: occupiedAll };
+}
+const slot = (lo, ty, i) => { const l = lo.L[ty]; if (!l.length) return null; const t = l[i % l.length]; return { gx: t[0], gy: t[1], lv: Math.floor(i / l.length) }; };
+
+function hexRgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+function shade(h, f) { const c = hexRgb(h); return `rgb(${Math.min(255, c[0] * f) | 0},${Math.min(255, c[1] * f) | 0},${Math.min(255, c[2] * f) | 0})`; }
+function poly(ctx, pts, fill, stroke) {
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+}
+const up = (p, h) => [p[0], p[1] - h];
+function corners(gx, gy, ins) { return [isoP(gx + ins, gy + ins), isoP(gx + 1 - ins, gy + ins), isoP(gx + 1 - ins, gy + 1 - ins), isoP(gx + ins, gy + 1 - ins)]; }
+function box(ctx, gx, gy, h, base, ins, z0) {
+  ins = ins == null ? .12 : ins; z0 = z0 || 0;
+  const [a, b, c, d] = corners(gx, gy, ins);
+  poly(ctx, [up(d, z0), up(c, z0), up(c, z0 + h), up(d, z0 + h)], shade(base, .78));
+  poly(ctx, [up(c, z0), up(b, z0), up(b, z0 + h), up(c, z0 + h)], shade(base, .6));
+  poly(ctx, [up(a, z0 + h), up(b, z0 + h), up(c, z0 + h), up(d, z0 + h)], shade(base, 1.05));
+  return { a, b, c, d, top: z0 + h };
+}
+function roof(ctx, bx, rh, col, gable) {
+  const A = up(bx.a, bx.top), B = up(bx.b, bx.top), C = up(bx.c, bx.top), D = up(bx.d, bx.top);
+  const R1 = [(A[0] + D[0]) / 2, (A[1] + D[1]) / 2 - rh], R2 = [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2 - rh];
+  poly(ctx, [A, B, R2, R1], shade(col, .7)); poly(ctx, [D, C, R2, R1], shade(col, 1)); poly(ctx, [B, C, R2], gable || shade(col, .8));
+}
+// Đường hẹp hơn ô nhà: chỉ chiếm giữa ô (bề ngang 0,4 ô), dọc theo hướng đường
+function roadStrip(ctx, x, y, col) {
+  const rx = x % 5 === 3, ry = y % 5 === 3, a = .3, b = .7;
+  if (rx) poly(ctx, [isoP(x + a, y), isoP(x + b, y), isoP(x + b, y + 1), isoP(x + a, y + 1)], col);
+  if (ry) poly(ctx, [isoP(x, y + a), isoP(x + 1, y + a), isoP(x + 1, y + b), isoP(x, y + b)], col);
+}
+function diamond(ctx, gx, gy, fill, ins) { poly(ctx, corners(gx, gy, ins || 0), fill); }
+const eraOf = c => { const n = Object.keys(c.tech.have).length; return n >= 12 ? 2 : n >= 6 ? 1 : 0; };
+
+/* ───── vẽ từng loại công trình ───── */
+// Ảnh công trình vẽ bằng Gemini (sprites/<loại>.png, nền trong suốt, đáy ảnh = góc dưới của ô đất)
+const BSPR = {}, BSPR_LIST = ['house', 'farm', 'mine', 'factory', 'market', 'school', 'hospital', 'lab', 'infra', 'barracks', 'arsenal', 'range', 'matlab', 'stadium', 'airport', 'palace', 'park', 'port', 'site1', 'site2', 'site3', 'ruin', 'fire', 'lot', 'house2', 'farm2', 'mine2', 'factory2', 'market2', 'school2'];
+let MODERN = false;   // từ năm 15 trở đi dùng ảnh công trình hiện đại
+if (typeof Image !== 'undefined') for (const k of BSPR_LIST) { const im = new Image(); im.onload = () => { BSPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=4'; }
+function drawBSprite(ctx, it, key) {
+  const kk = key || it.ty, im = (MODERN && !key && BSPR[kk + '2']) || BSPR[kk]; if (!im) return false;
+  const w = TW * .98 * (1 + .07 * Math.min(it.lv, 3)), h = im.height * w / im.width, p = isoP(it.gx + .5, it.gy + .5), by = isoP(it.gx + 1, it.gy + 1)[1] + 5;
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(im, p[0] - w / 2, by - h, w, h); return true;
+}
+function drawBuilding(ctx, it, st) {
+  const { gx, gy, ty, lv } = it, era = st.era, tm = st.t, f = 1 + .55 * lv;
+  if (it.ruin && BSPR[it.ruin]) { drawBSprite(ctx, it, it.ruin); return; }
+  if (drawBSprite(ctx, it)) return;
+  switch (ty) {
+    case 'house': {
+      const pal = [['#d9c7a0', '#b08a3e'], ['#f0e7d3', '#b5483a'], ['#c9ced6', '#6d7683']][era], h = (era === 2 ? 20 : 12) * f;
+      const bx = box(ctx, gx, gy, h, pal[0], .14);
+      if (era < 2) roof(ctx, bx, 8, pal[1]); else { poly(ctx, [up(bx.a, h + 1), up(bx.b, h + 1), up(bx.c, h + 1), up(bx.d, h + 1)], pal[1]); }
+      const m = up([(bx.c[0] + bx.b[0]) / 2, (bx.c[1] + bx.b[1]) / 2], h * .45); ctx.fillStyle = '#3a4a63'; ctx.fillRect(m[0] - 2, m[1] - 3, 4, 5);
+      break;
+    }
+    case 'farm': {
+      diamond(ctx, gx, gy, '#7e5e34', .03);
+      for (let i = 0; i < 4; i++) { const p = isoP(gx + .15, gy + .2 + i * .2), q = isoP(gx + .85, gy + .2 + i * .2); ctx.strokeStyle = ['#5fa23a', '#74b843'][i & 1]; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+      if (era > 0) { const p = isoP(gx + .5, gy + .5); ctx.fillStyle = '#d9d2c0'; ctx.fillRect(p[0] - 3, p[1] - 4, 7, 3); }
+      if (lv > 0) { const bx = box(ctx, gx, gy, 10, '#a3412f', .3); roof(ctx, bx, 5, '#6b2b20'); }
+      break;
+    }
+    case 'mine': {
+      const [a, b, c, d] = corners(gx, gy, .05), pk = up(isoP(gx + .5, gy + .5), 16 * f);
+      poly(ctx, [a, b, pk], '#6e675b'); poly(ctx, [a, d, pk], '#857c6c'); poly(ctx, [d, c, pk], '#5a5448'); poly(ctx, [c, b, pk], '#4c473d');
+      const m = isoP(gx + .5, gy + .85); poly(ctx, [[m[0] - 6, m[1]], [m[0] + 6, m[1]], [m[0] + 5, m[1] - 8], [m[0] - 5, m[1] - 8]], '#1b1710');
+      if (era > 0) box(ctx, gx - .22, gy + .1, 26, '#7d6a4a', .38);
+      break;
+    }
+    case 'factory': {
+      const bx = box(ctx, gx, gy, 20 * f, era === 2 ? '#8aa1b8' : '#a0715a', .08);
+      box(ctx, gx + .3, gy - .3, 22 * f, '#6a6a72', .36, 20 * f - 2);
+      const top = 20 * f + 22 * f, p = isoP(gx + .8, gy + .2);
+      for (let k = 0; k < 3; k++) { const u = (tm * .5 + k / 3) % 1; ctx.fillStyle = `rgba(230,230,235,${.55 * (1 - u)})`; ctx.beginPath(); ctx.arc(p[0] + u * 10, p[1] - top - u * 30, 3 + u * 6, 0, 7); ctx.fill(); }
+      ctx.fillStyle = '#ffe9a0'; const w = up([(bx.c[0] + bx.b[0]) / 2, (bx.c[1] + bx.b[1]) / 2], 8 * f); ctx.fillRect(w[0] - 3, w[1], 6, 3);
+      break;
+    }
+    case 'market': {
+      const h = 11 * f, bx = box(ctx, gx, gy, h, '#e9dcc0', .1);
+      for (let i = 0; i < 5; i++) {
+        const t0 = i / 5, t1 = (i + 1) / 5, P = (t) => [bx.c[0] + (bx.b[0] - bx.c[0]) * t, bx.c[1] + (bx.b[1] - bx.c[1]) * t];
+        const p0 = P(t0), p1 = P(t1);
+        poly(ctx, [up(p0, h * .55), up(p1, h * .55), up(p1, h * .98), up(p0, h * .98)], i % 2 ? '#f5f1e6' : '#d04b3b');
+      }
+      break;
+    }
+    case 'school': {
+      const h = 20 * f, bx = box(ctx, gx, gy, h, '#e8c15a', .1); roof(ctx, bx, 5, '#9c3d2e');
+      const p = up(isoP(gx + .5, gy + .5), h + 8); ctx.strokeStyle = '#333'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - 14); ctx.stroke();
+      ctx.fillStyle = st.flag; ctx.fillRect(p[0], p[1] - 14, 9 + Math.sin(tm * 4) * 1.2, 5);
+      break;
+    }
+    case 'hospital': {
+      const h = 21 * f, bx = box(ctx, gx, gy, h, '#f2f4f7', .1);
+      const m = up([(bx.c[0] + bx.b[0]) / 2, (bx.c[1] + bx.b[1]) / 2], h * .55); ctx.fillStyle = '#d93a3a'; ctx.fillRect(m[0] - 5, m[1] - 1.5, 10, 3); ctx.fillRect(m[0] - 1.5, m[1] - 5, 3, 10);
+      break;
+    }
+    case 'lab': {
+      const h = 14 * f, bx = box(ctx, gx, gy, h, '#b8c3d6', .1), p = up(isoP(gx + .5, gy + .5), h);
+      const g = ctx.createRadialGradient(p[0] - 3, p[1] - 8, 1, p[0], p[1] - 5, 14); g.addColorStop(0, '#d8f0ff'); g.addColorStop(1, '#4a90d9');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(p[0], p[1] - 3, 13, 9, 0, Math.PI, 0); ctx.fill();
+      ctx.strokeStyle = `rgba(120,220,255,${.4 + .3 * Math.sin(tm * 3)})`; ctx.beginPath(); ctx.ellipse(p[0], p[1] - 3, 15, 11, 0, Math.PI, 0); ctx.stroke();
+      break;
+    }
+    case 'infra': {
+      const bx = box(ctx, gx, gy, 8 * f, '#b08a58', .07); roof(ctx, bx, 3, '#7a5a38');
+      const u = (tm * .3 + gx * .13) % 1, p = isoP(gx + .5 + (u - .5) * .6, gy + 1.1); ctx.fillStyle = '#d6d6d6'; ctx.fillRect(p[0] - 4, p[1] - 4, 8, 4); ctx.fillStyle = '#2a6fb5'; ctx.fillRect(p[0] + 1, p[1] - 6, 4, 2);
+      break;
+    }
+    case 'arsenal': {
+      const h = 14 * f, bx = box(ctx, gx, gy, h, '#7d7f86', .08); roof(ctx, bx, 3, '#4b4d52');
+      const p = up(isoP(gx + .7, gy + .3), h + 4); ctx.fillStyle = '#333'; ctx.fillRect(p[0] - 2, p[1] - 12, 4, 12);
+      ctx.fillStyle = `rgba(210,210,215,${.5 + .3 * Math.sin(tm * 2 + gx)})`; ctx.beginPath(); ctx.arc(p[0] + Math.sin(tm + gy) * 2, p[1] - 15 - (tm * 8 % 8), 3.5, 0, 7); ctx.fill();
+      break;
+    }
+    case 'range': {
+      const c0 = isoP(gx + .5, gy + .5); ctx.fillStyle = '#9a7b4c'; ctx.beginPath(); ctx.ellipse(c0[0], c0[1], 24, 12, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#d9d1c0'; ctx.lineWidth = 1.5; for (const r of [8, 15]) { ctx.beginPath(); ctx.ellipse(c0[0], c0[1], r * 1.5, r * .75, 0, 0, 7); ctx.stroke(); }
+      ctx.fillStyle = '#c0392b'; ctx.fillRect(c0[0] - 2, c0[1] - 9, 4, 9); ctx.fillStyle = '#fff'; ctx.fillRect(c0[0] - 2, c0[1] - 5, 4, 2);
+      break;
+    }
+    case 'matlab': {
+      const h = 12 * f, bx = box(ctx, gx, gy, h, '#6a8a6a', .1), p = up(isoP(gx + .5, gy + .5), h);
+      ctx.fillStyle = '#8fe86d'; ctx.beginPath(); ctx.arc(p[0], p[1] - 4, 6, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(150,255,120,${.4 + .4 * Math.sin(tm * 4)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1] - 4, 10, 0, 7); ctx.stroke();
+      break;
+    }
+    case 'barracks': {
+      const h = 10 * f, bx = box(ctx, gx, gy, h, '#6b7a3a', .1); roof(ctx, bx, 5, '#4d5a28');
+      const p = up(isoP(gx + .5, gy + .5), h + 6); ctx.strokeStyle = '#333'; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - 14); ctx.stroke();
+      ctx.fillStyle = st.flag; ctx.fillRect(p[0], p[1] - 14, 9 + Math.sin(tm * 4 + gx) * 1.2, 5);
+      break;
+    }
+  }
+}
+function drawSite(ctx, it, st) {
+  { const k = it.prog < .34 ? 'site1' : it.prog < .67 ? 'site2' : 'site3'; if (BSPR[k]) { drawBSprite(ctx, { gx: it.gx, gy: it.gy, lv: 0 }, k); return; } }
+  const { gx, gy, ty } = it, H = (BH[ty] || 12) + 6, prog = Math.max(.04, Math.min(1, it.prog));
+  diamond(ctx, gx, gy, '#a69072', .04);
+  if (ty !== 'farm') {
+    ctx.globalAlpha = .9; box(ctx, gx, gy, Math.max(2, H * prog), '#d8c9a0', .16); ctx.globalAlpha = 1;
+    const [a, b, c, d] = corners(gx, gy, .08); ctx.strokeStyle = '#c9902a'; ctx.lineWidth = 1.3;
+    for (const p of [b, c, d]) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - H); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(d[0], d[1] - H); ctx.lineTo(c[0], c[1] - H); ctx.lineTo(b[0], b[1] - H); ctx.stroke();
+  } else { const p = isoP(gx + .5, gy + .5); ctx.strokeStyle = '#5a3f1e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(p[0] - 14, p[1]); ctx.lineTo(p[0] + 14, p[1]); ctx.stroke(); }
+  const p = up(isoP(gx + .5, gy + .5), H + 10 + Math.sin(st.t * 4 + gx) * 1.5);
+  ctx.fillStyle = '#000a'; ctx.fillRect(p[0] - 11, p[1] - 3, 22, 4); ctx.fillStyle = '#4fd1a1'; ctx.fillRect(p[0] - 10, p[1] - 2, 20 * prog, 2);
+}
+function drawTree(ctx, gx, gy, k) {
+  const p = isoP(gx + .3 + hr(gx, gy, 5) * .4, gy + .3 + hr(gx, gy, 6) * .4), s = .8 + k * .6;
+  ctx.fillStyle = '#5b3d22'; ctx.fillRect(p[0] - 1.2, p[1] - 6 * s, 2.4, 6 * s);
+  ctx.fillStyle = k > .5 ? '#2f7a3a' : '#3d9248'; ctx.beginPath(); ctx.arc(p[0], p[1] - 9 * s, 6 * s, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffffff18'; ctx.beginPath(); ctx.arc(p[0] - 2 * s, p[1] - 11 * s, 3 * s, 0, 7); ctx.fill();
+}
+
+/* ───── cảnh thành phố ───── */
+const agentsMap = {}, sizeCache = {};
+// Lưới đất của thành phố nở dần theo số công trình, không giới hạn cứng (27 → 107 ô mỗi cạnh, quá nữa thì công trình nâng tầng)
+function setSize(city) {
+  const nb = Object.values(city.b).reduce((s, v) => s + v, 0) + city.q.length, sc = sizeCache[city.id];
+  if (sc && sc.nb === nb) { CN = sc.N; CC = (CN - 1) / 2; return; }
+  const prev = sc ? sc.N : 0; let N = 27;
+  for (; N <= 107; N += 10) {
+    CN = N; CC = (N - 1) / 2; const lo = layoutFor(city.id); let ok = true;
+    for (const ty in lo.L) { const n = (city.b[ty] || 0) + city.q.filter(q => q.ty === ty).length; if (n > Math.max(1, lo.L[ty].length) * 3) { ok = false; break; } }
+    if (ok) break;
+  }
+  N = Math.min(N, 107); CN = N; CC = (N - 1) / 2; sizeCache[city.id] = { nb, N };
+  if (prev && prev !== N) delete agentsMap[city.id];
+}
+function cityExtent(city) {
+  setSize(city);
+  const lo = layoutFor(city.id); let maxD = 3, total = 0;
+  const upd = (ty, n) => { for (let i = 0; i < n; i++) { const s = slot(lo, ty, i); if (s) { maxD = Math.max(maxD, Math.hypot(s.gx - CC, s.gy - CC)); } total++; } };
+  for (const ty in city.b) upd(ty, Math.min(city.b[ty], 1500));
+  for (const q of city.q) { const s = slot(lo, q.ty, city.b[q.ty] + 0); if (s) maxD = Math.max(maxD, Math.hypot(s.gx - CC, s.gy - CC)); }
+  return { maxD, total };
+}
+function fitCam(city, w, h, dpr) {
+  const ex = cityExtent(city), r = Math.max(3.6, ex.maxD + 2.2), c0 = isoP(CC + .5, CC + .5);
+  const bw = 2 * r * TW + 60, bh = 2 * r * TH + 110;
+  return { x: c0[0], y: c0[1] - 12, z: Math.max(.05, Math.min(3.2, Math.min(w / bw, h / bh))) };
+}
+function drawCity(ctx, w, h, W, city, t, cam, dt) {
+  MODERN = W.day >= 5475;
+  setSize(city);
+  const own = W.countries[city.cid], lo = layoutFor(city.id), era = eraOf(own);
+  const flag = `rgb(${own.color.map(Math.round)})`, st = { t, era, flag };
+  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#18314f'); g.addColorStop(1, '#0e1d33'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.save(); ctx.translate(w / 2, h / 2); ctx.scale(cam.z, cam.z); ctx.translate(-cam.x, -cam.y);
+  const ex = cityExtent(city), rv = Math.max(4.5, ex.maxD + 1.6);
+  // nền đất
+  const edge = [isoP(-.6, -.6), isoP(CN + .6, -.6), isoP(CN + .6, CN + .6), isoP(-.6, CN + .6)];
+  poly(ctx, edge, '#244a2a', '#0006');
+  for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) {
+    const j = hr(x, y, 1), d = Math.hypot(x - CC, y - CC);
+    if (isRoad(x, y)) {
+      if (d > rv) { diamond(ctx, x, y, `rgb(${58 + j * 8 | 0},${112 + j * 14 | 0},${60 + j * 6 | 0})`); continue; }
+      diamond(ctx, x, y, `rgb(${58 + j * 8 | 0},${112 + j * 14 | 0},${60 + j * 6 | 0})`); roadStrip(ctx, x, y, city.b.infra >= 2 ? '#5b606c' : '#8d7b5a');
+      if (city.b.infra >= 2 && x % 5 === 3 && (y % 2 === 0)) { const p = isoP(x + .5, y + .5); ctx.fillStyle = '#e8d88a'; ctx.fillRect(p[0] - 2, p[1] - 1, 4, 2); }
+    } else diamond(ctx, x, y, `rgb(${62 + j * 18 | 0},${122 + j * 22 | 0},${66 + j * 10 | 0})`);
+  }
+  // danh sách vật thể
+  let cval = 0; for (const k in city.b) cval += (city.b[k] || 0) * (Engine.B[k] ? Engine.B[k].cost : 50);
+  const dmgR = city.dmg > 0 ? Math.min(.6, city.dmg / Math.max(1, cval) * 4) : 0;
+  const items = [], occ = new Set();
+  for (const ty in city.b) {
+    const n = Math.min(city.b[ty], 1500);
+    for (let i = 0; i < n; i++) { const s = slot(lo, ty, i); if (s) { const rr = dmgR > 0 ? hr(s.gx, s.gy, 33) : 9; items.push({ k: 'b', ty, gx: s.gx, gy: s.gy, lv: s.lv, ruin: rr < dmgR ? (rr < dmgR * .35 ? 'fire' : 'ruin') : null }); occ.add(s.gx + s.gy * CN); } }
+    let kq = 0;
+    for (const q of city.q) if (q.ty === ty) { const s = slot(lo, ty, city.b[ty] + kq++); if (s) { items.push({ k: 's', ty, gx: s.gx, gy: s.gy, prog: (W.day - q.from) / Math.max(1, q.fin - q.from) }); occ.add(s.gx + s.gy * CN); } }
+  }
+  for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) {
+    if (isRoad(x, y) || occ.has(x + y * CN)) continue; const r = hr(x, y, 9);
+    if (r < .3 && (Math.hypot(x - CC, y - CC) > rv - 1 || r < .08)) items.push({ k: 't', gx: x, gy: y, v: hr(x, y, 4) });
+  }
+  // người đi trên đường
+  let ag = agentsMap[city.id]; if (!ag) ag = agentsMap[city.id] = [];
+  const want = city.pop <= 12 ? Math.round(city.pop) : Math.min(90, Math.round(12 + Math.sqrt(city.pop - 12) * 3));
+  while (ag.length < want) ag.push({ x: CC + .5, y: CC + .5, tx: CC + .5, ty: CC + .5, c: hr(ag.length, city.id, 2), sp: .7 + hr(ag.length, 3, 3) * .7 });
+  while (ag.length > want) ag.pop();
+  const lat = []; for (let v = 3; v < CN - 2; v += 5) lat.push(v);
+  for (const a of ag) {
+    const ddx = a.tx - a.x, ddy = a.ty - a.y, dist = Math.hypot(ddx, ddy);
+    if (dist < .05) {
+      const ix = Math.round(a.x - .5), iy = Math.round(a.y - .5), opts = [];
+      for (const [dx, dy] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) { const nx = ix + dx, ny = iy + dy; if (lat.includes(nx) && lat.includes(ny) && Math.hypot(nx - CC, ny - CC) <= rv + .5) opts.push([nx, ny]); }
+      const o = opts.length ? opts[Math.floor(Math.random() * opts.length)] : [CC, CC]; a.tx = o[0] + .5; a.ty = o[1] + .5;
+    } else { const s = Math.min(dist, a.sp * dt * (W.speed > 30 ? 3 : 1)); a.x += ddx / dist * s; a.y += ddy / dist * s; }
+    items.push({ k: 'a', gx: a.x - .5, gy: a.y - .5, a });
+  }
+  items.sort((p, q) => (p.gx + p.gy) - (q.gx + q.gy));
+  for (const it of items) {
+    if (it.k === 'b') drawBuilding(ctx, it, st); else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
+    else { const p = isoP(it.gx + .5, it.gy + .5), c = it.a.c; ctx.fillStyle = '#0004'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 3, 1.5, 0, 0, 7); ctx.fill(); ctx.fillStyle = `hsl(${c * 360},60%,62%)`; ctx.fillRect(p[0] - 1.5, p[1] - 6 - Math.abs(Math.sin(t * 8 + c * 20)) * 1.2, 3, 5); ctx.fillStyle = '#f2d2b0'; ctx.fillRect(p[0] - 1.2, p[1] - 8 - Math.abs(Math.sin(t * 8 + c * 20)) * 1.2, 2.4, 2.4); }
+  }
+  ctx.restore();
+}
+
+/* ───── khu quân sự: các chủng binh di chuyển ───── */
+// Ảnh chủng binh vẽ bằng Gemini: sprites/<loại>.png = dải ngang n khung (quay mặt sang phải); thiếu ảnh thì vẽ tạm bằng hình khối.
+const SPRITE_DEF = { inf: { n: 4, h: 50 }, cav: { n: 4, h: 54 }, art: { n: 4, h: 42 }, tank: { n: 4, h: 40 }, air: { n: 4, h: 36 }, msl: { n: 4, h: 44 } };
+const SPR = {};
+if (typeof Image !== 'undefined') for (const k in SPRITE_DEF) { const im = new Image(); im.onload = () => { SPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=2'; }
+const UNIT_NAME = { inf: 'Bộ binh', cav: 'Kỵ binh', art: 'Pháo binh', tank: 'Xe tăng', air: 'Không quân', msl: 'Tên lửa' };
+const armyState = {};
+function drawSpr(ctx, k, frame, x, y, h, flip, tint) {
+  const im = SPR[k], d = SPRITE_DEF[k]; if (!im) return false;
+  const fw = im.width / d.n, fh = im.height, s = h / fh, dw = fw * s;
+  ctx.save(); ctx.translate(x, y); if (flip) ctx.scale(-1, 1); if (tint) ctx.filter = `hue-rotate(${tint}deg) saturate(1.1)`;
+  ctx.drawImage(im, Math.floor(frame % d.n) * fw, 0, fw, fh, -dw / 2, -h, dw, h); ctx.restore(); return true;
+}
+function fallbackUnit(ctx, k, x, y, sc, ph, col, flip) {
+  const s = flip ? -1 : 1; ctx.save(); ctx.translate(x, y); ctx.scale(s, 1);
+  ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(0, 1, 9 * sc, 3 * sc, 0, 0, 7); ctx.fill();
+  if (k === 'inf') { const b = Math.abs(Math.sin(ph)) * 2 * sc; ctx.fillStyle = col; ctx.fillRect(-3 * sc, -17 * sc - b, 6 * sc, 12 * sc); ctx.fillStyle = '#f2d2b0'; ctx.beginPath(); ctx.arc(0, -20 * sc - b, 3 * sc, 0, 7); ctx.fill(); ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(5 * sc, -2 * sc); ctx.lineTo(5 * sc, -24 * sc - b); ctx.stroke(); ctx.fillStyle = '#222'; ctx.fillRect(-2 * sc + Math.sin(ph) * 2 * sc, -5 * sc - b, 3 * sc, 6 * sc); }
+  else if (k === 'cav') { const b = Math.abs(Math.sin(ph)) * 3 * sc; ctx.fillStyle = '#7a4a2a'; ctx.fillRect(-12 * sc, -16 * sc - b, 24 * sc, 9 * sc); ctx.fillRect(8 * sc, -24 * sc - b, 5 * sc, 10 * sc); ctx.fillRect(-10 * sc + Math.sin(ph) * 3 * sc, -8 * sc - b, 3 * sc, 9 * sc); ctx.fillRect(7 * sc - Math.sin(ph) * 3 * sc, -8 * sc - b, 3 * sc, 9 * sc); ctx.fillStyle = col; ctx.fillRect(-3 * sc, -27 * sc - b, 6 * sc, 11 * sc); ctx.fillStyle = '#f2d2b0'; ctx.beginPath(); ctx.arc(0, -29 * sc - b, 3 * sc, 0, 7); ctx.fill(); }
+  else if (k === 'art') { ctx.fillStyle = '#444'; ctx.beginPath(); ctx.arc(-5 * sc, -5 * sc, 5 * sc, 0, 7); ctx.fill(); ctx.fillStyle = '#5a5f66'; ctx.save(); ctx.translate(0, -9 * sc); ctx.rotate(-.35); ctx.fillRect(-4 * sc, -3 * sc, 24 * sc, 6 * sc); ctx.restore(); }
+  else if (k === 'tank') { ctx.fillStyle = '#333'; ctx.fillRect(-16 * sc, -6 * sc, 32 * sc, 7 * sc); ctx.fillStyle = col; ctx.fillRect(-13 * sc, -13 * sc, 26 * sc, 8 * sc); ctx.fillStyle = '#4b5a30'; ctx.fillRect(-6 * sc, -19 * sc, 13 * sc, 7 * sc); ctx.fillStyle = '#222'; ctx.fillRect(6 * sc, -17 * sc, 18 * sc, 3 * sc); }
+  else if (k === 'air') { ctx.fillStyle = '#b8bec8'; ctx.beginPath(); ctx.moveTo(-16 * sc, -4 * sc); ctx.lineTo(16 * sc, -4 * sc); ctx.lineTo(8 * sc, 0); ctx.lineTo(-12 * sc, 0); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(-3 * sc, -3 * sc); ctx.lineTo(4 * sc, -3 * sc); ctx.lineTo(-6 * sc, -14 * sc); ctx.fill(); ctx.fillRect(-18 * sc, -12 * sc, 5 * sc, 8 * sc); }
+  else if (k === 'msl') { ctx.fillStyle = '#555'; ctx.fillRect(-10 * sc, -6 * sc, 20 * sc, 6 * sc); ctx.save(); ctx.translate(0, -8 * sc); ctx.rotate(-1.2); ctx.fillStyle = '#e8e8e8'; ctx.fillRect(-2 * sc, -3 * sc, 26 * sc, 6 * sc); ctx.fillStyle = col; ctx.fillRect(18 * sc, -3 * sc, 8 * sc, 6 * sc); ctx.restore(); }
+  ctx.restore();
+}
+function armyLayout(a, w, sc) {
+  // mỗi chủng binh có làn riêng (tỉ lệ theo chiều cao khung) và tối đa số hình hiển thị
+  return [['art', .50, 12], ['msl', .50, 4], ['inf', .66, 48], ['cav', .58, 16], ['tank', .76, 10], ['air', .22, 8]].filter(l => a[l[0]] > 0).map(([k, ly, mx]) => ({ k, ly, n: Math.min(mx, Math.max(1, Math.ceil(Math.log2(a[k] + 1) * (k === 'inf' ? 5 : 2)))) }));
+}
+function drawArmy(ctx, w, h, W, c, t, hide) {
+  if (hide) {   // chưa có tình báo: chỉ thấy màn sương
+    const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#26364d'); g.addColorStop(1, '#171f2c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++) { ctx.fillStyle = `rgba(190,200,215,${.05 + .03 * Math.sin(t * .6 + i)})`; ctx.beginPath(); ctx.ellipse(w * (.1 + i * .17) + Math.sin(t * .2 + i) * 20, h * (.35 + (i % 3) * .15), w * .22, h * .08, 0, 0, 7); ctx.fill(); }
+    const sc0 = Math.min(1.5, Math.max(.75, w / 900)); ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4;
+    ctx.font = `700 ${22 * sc0}px "Segoe UI"`; ctx.strokeText(`❓ Quân đội ${c.name}`, w / 2, h * .42); ctx.fillText(`❓ Quân đội ${c.name}`, w / 2, h * .42);
+    ctx.font = `${14 * sc0}px "Segoe UI"`; ctx.lineWidth = 3; const m = 'Ta chưa nắm được quân số, vũ khí và bãi thử của nước này.', m2 = 'Cử tình báo ở tab Ngoại giao để xem trong 1 năm.';
+    ctx.strokeText(m, w / 2, h * .5); ctx.fillText(m, w / 2, h * .5); ctx.strokeText(m2, w / 2, h * .56); ctx.fillText(m2, w / 2, h * .56); return;
+  }
+  const E = Engine, T = c.tot, flag = `rgb(${c.color.map(Math.round)})`, sc = Math.min(1.5, Math.max(.75, w / 900)), a = E.army(c);
+  const war = W.wars.find(x => x.a === c.id || x.b === c.id), en = war ? W.countries[war.a === c.id ? war.b : war.a] : null;
+  // nền
+  const sky = ctx.createLinearGradient(0, 0, 0, h * .45); sky.addColorStop(0, '#2d4a6e'); sky.addColorStop(1, en ? '#a3735a' : '#c9b78a'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+  const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6);
+  ctx.fillStyle = '#4f5d3a'; ctx.beginPath(); ctx.moveTo(0, h * .4); for (let x = 0; x <= w; x += 30) ctx.lineTo(x, h * .4 - 14 - Math.sin(x * .02) * 10 - Math.sin(x * .05) * 5); ctx.lineTo(w, h * .4); ctx.fill();
+  // doanh trại phía sau
+  const nb = Math.min(10, T.Ba + 1);
+  for (let i = 0; i < nb; i++) { const x = 40 * sc + i * 70 * sc, y = h * .44, s = 18 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s, y + s * .6); ctx.lineTo(x, y - s * .6); ctx.lineTo(x + s, y + s * .6); ctx.fill(); ctx.fillStyle = '#3b3322'; ctx.beginPath(); ctx.moveTo(x - s * .22, y + s * .6); ctx.lineTo(x, y - s * .05); ctx.lineTo(x + s * .22, y + s * .6); ctx.fill(); if (i < T.Ba) { ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - s * .6); ctx.lineTo(x, y - s * 1.5); ctx.stroke(); ctx.fillStyle = flag; ctx.fillRect(x, y - s * 1.5, 9 * sc + Math.sin(t * 4 + i) * 1.5, 5 * sc); } }
+  // trạng thái chuyển động theo từng nước
+  let S = armyState[c.id]; if (!S) S = armyState[c.id] = { adv: 0, last: t, shots: [] };
+  const dt = Math.min(.1, Math.max(0, t - S.last)); S.last = t;
+  const target = en ? .5 + Math.max(-.3, Math.min(.3, (war.a === c.id ? war.score : -war.score) * .08)) : 0; // đường tiến tới (tỉ lệ chiều rộng)
+  S.adv += (target - S.adv) * Math.min(1, dt * .8);
+  const frontX = en ? w * (.12 + S.adv * .78) : 0;
+  const draw = (arr, side, col, tint, units) => {
+    for (const L of armyLayout(units, w, sc)) {
+      const def = SPRITE_DEF[L.k], hh = (def.h * sc) * (L.k === 'air' ? 1.1 : 1);
+      for (let i = 0; i < L.n; i++) {
+        const row = i % 3, col2 = Math.floor(i / 3), seed = i * 1.7 + L.k.length;
+        let x, y = h * L.ly + row * 14 * sc * (L.k === 'inf' ? 1 : .6), moving = true, ph = t * (L.k === 'cav' ? 9 : L.k === 'tank' ? 3 : 6) + seed;
+        if (L.k === 'air') { const per = 14 + i; const u = ((t / per + i * .13) % 1); x = side > 0 ? -60 + u * (w + 120) : w + 60 - u * (w + 120); y = h * (.14 + .06 * (i % 3)) + Math.sin(t + i) * 6; }
+        else if (L.k === 'msl') { x = side > 0 ? w * .08 + i * 44 * sc : w - (w * .08 + i * 44 * sc); moving = false; }
+        else if (L.k === 'art') { x = side > 0 ? w * .12 + col2 * 40 * sc + row * 8 : w - (w * .12 + col2 * 40 * sc); moving = !!en && Math.abs(S.adv - target) > .02; }
+        else if (en) { // chiến tranh: tiến sát mặt trận rồi dao động giao chiến
+          const depth = 16 * sc * col2 + row * 7 * sc, base = side > 0 ? frontX - 26 * sc - depth : w - frontX + 26 * sc + depth; x = base + Math.sin(t * 2.2 + seed) * 6 * sc; moving = true;
+        } else { // thời bình: diễu hành qua lại trong khu của mình
+          const span = w * .55, u = (t * (L.k === 'cav' ? 22 : L.k === 'tank' ? 16 : 14) * sc + seed * 30 + col2 * 30) % (2 * span), px = u < span ? u : 2 * span - u, dirR = u < span; x = 30 * sc + px; if (!dirR && side > 0) { /* quay đầu */ } if (side < 0) x = w - x; }
+        const faceR = en ? side > 0 : (L.k === 'air' ? side > 0 : (() => { const span = w * .55, u = (t * (L.k === 'cav' ? 22 : L.k === 'tank' ? 16 : 14) * sc + seed * 30 + col2 * 30) % (2 * span); return u < span; })());
+        const flip = side > 0 ? !faceR : faceR;
+        if (!drawSpr(ctx, L.k, Math.floor(ph * .8), x, y, hh, flip, tint)) fallbackUnit(ctx, L.k, x, y, sc * 1.1, ph, col, flip);
+        if (en && L.k === 'art' && ((t * 0.7 + i * .4) % 3) < .12) { ctx.fillStyle = '#ffd35a'; ctx.beginPath(); ctx.arc(x + (side > 0 ? 28 : -28) * sc, y - 18 * sc, 7 * sc, 0, 7); ctx.fill(); }
+        if (L.k === 'msl' && en && ((t * .25 + i * .3) % 1) < .06) { ctx.fillStyle = 'rgba(255,200,90,.7)'; ctx.beginPath(); ctx.arc(x, y - 22 * sc - ((t * .25 + i * .3) % 1) * 900, 8 * sc, 0, 7); ctx.fill(); }
+      }
+    }
+  };
+  draw(null, 1, flag, 0, a);
+  if (en) {
+    const ea = E.army(en); draw(null, -1, `rgb(${en.color.map(Math.round)})`, 150, ea);
+    ctx.strokeStyle = '#ff5a4a99'; ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(frontX, h * .42); ctx.lineTo(frontX, h - 14); ctx.stroke(); ctx.setLineDash([]);
+    for (let k = 0; k < 18; k++) { const px = frontX + (hr(k, Math.floor(t * 5), 1) - .5) * 110 * sc, py = h * .55 + hr(k, Math.floor(t * 5), 2) * h * .3; ctx.fillStyle = k % 2 ? '#ffd35a' : '#ff7a3a'; ctx.beginPath(); ctx.arc(px, py, 1.5 + hr(k, Math.floor(t * 5), 3) * 3, 0, 7); ctx.fill(); }
+    ctx.font = `700 ${16 * sc}px "Segoe UI"`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4;
+    const lab = `⚔️ Chiến tranh với ${en.name}`; ctx.strokeText(lab, w / 2, 56 * sc); ctx.fillText(lab, w / 2, 56 * sc);
+    const sc2 = war.a === c.id ? war.score : -war.score, bw = 200 * sc, bx = w / 2 - bw / 2;
+    ctx.fillStyle = '#0008'; ctx.fillRect(bx, 66 * sc, bw, 10 * sc); ctx.fillStyle = sc2 >= 0 ? '#4fd1a1' : '#ff6b6b'; ctx.fillRect(bx + bw / 2, 66 * sc, sc2 / 2 * bw / 2, 10 * sc); ctx.fillStyle = '#fff'; ctx.fillRect(bx + bw / 2 - 1, 64 * sc, 2, 14 * sc);
+  } else { ctx.font = `${13 * sc}px "Segoe UI"`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffffffcc'; ctx.fillText('🕊️ Đang hòa bình — quân đội diễu hành, huấn luyện', w / 2, 56 * sc); }
+  // chú thích biên chế
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4; ctx.font = `700 ${15 * sc}px "Segoe UI"`;
+  const l1 = `⚔️ ${c.name}: ${Math.round(c.troops)} quân · ${T.Ba} doanh trại · sức mạnh ${Math.round(E.power(c, false))}`;
+  ctx.strokeText(l1, 14, 76 * sc); ctx.fillText(l1, 14, 76 * sc);
+  ctx.font = `${12 * sc}px "Segoe UI"`; ctx.lineWidth = 3; const parts = Object.keys(UNIT_NAME).filter(k => a[k] > 0).map(k => `${UNIT_NAME[k]} ${a[k]}`).join(' · ') || 'Chưa có quân';
+  ctx.strokeText(parts, 14, 94 * sc); ctx.fillText(parts, 14, 94 * sc);
+}
+
+/* ───────── Bãi thử vũ khí ───────── */
+function drawRange(ctx, w, h, W, c, now, anim) {
+  const A = Engine.A(c), last = A.last, sc = w / 800 > .7 ? w / 800 : .7, hz = h * .46, cxm = w * .5, cym = h * .66;
+  const g = ctx.createLinearGradient(0, 0, 0, hz); g.addColorStop(0, '#2b4c7e'); g.addColorStop(1, '#e8c89a'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, hz);
+  const g2 = ctx.createLinearGradient(0, hz, 0, h); g2.addColorStop(0, '#c9a572'); g2.addColorStop(1, '#8b6b3e'); ctx.fillStyle = g2; ctx.fillRect(0, hz, w, h - hz);
+  ctx.fillStyle = '#6b5a45'; ctx.beginPath(); ctx.moveTo(0, hz); for (let x = 0; x <= w; x += 30) ctx.lineTo(x, hz - 14 * sc - 10 * sc * Math.sin(x * .013 + 1)); ctx.lineTo(w, hz); ctx.fill();
+  const R = last ? Math.max(.06, last.rad) : .2, maxR = Math.min(w * .42, 330 * sc), rr = R * maxR * 1.0;
+  const e = anim ? now - anim.t0 : 99, nuke = last && last.dmg >= .25;
+  // thị trấn mục tiêu
+  const homes = []; for (let i = 0; i < 34; i++) { const a = i * 2.399, d = Math.sqrt(i / 34) * maxR * 1.05; homes.push([cxm + Math.cos(a) * d, cym + Math.sin(a) * d * .45, d]); }
+  homes.sort((p, q) => p[1] - q[1]);
+  const reach = e < 99 ? Math.min(1, Math.max(0, (e - .5) / 1.6)) * rr : (last ? rr : 0);
+  for (const [x, y, d] of homes) {
+    const dead = last && d <= reach, s = 11 * sc;
+    if (dead) { ctx.fillStyle = '#2b2520'; ctx.fillRect(x - s * .6, y - 2, s * 1.2, 3 * sc); ctx.fillStyle = '#4a3f33'; ctx.fillRect(x - s * .3, y - 4, s * .5, 3); continue; }
+    ctx.fillStyle = '#d8c9b0'; ctx.fillRect(x - s / 2, y - s, s, s); ctx.fillStyle = '#b5523b'; ctx.beginPath(); ctx.moveTo(x - s * .6, y - s); ctx.lineTo(x, y - s * 1.5); ctx.lineTo(x + s * .6, y - s); ctx.fill();
+  }
+  // hầm quan sát
+  ctx.fillStyle = '#555'; ctx.fillRect(w * .08, h * .82, 70 * sc, 26 * sc); ctx.fillStyle = '#222'; ctx.fillRect(w * .08 + 8 * sc, h * .82 + 6 * sc, 54 * sc, 8 * sc);
+  if (anim && e < 6) {
+    const fl = Math.max(0, 1 - e / .35); if (fl > 0) { ctx.fillStyle = `rgba(255,255,230,${fl * .85})`; ctx.fillRect(0, 0, w, h); }
+    if (e >= 0) {
+      const k = Math.min(1, e / 1.8), fr = rr * (nuke ? .55 : .35) * (1 - Math.exp(-4 * k)) + 4, a2 = Math.max(0, 1 - e / 5);
+      const gr = ctx.createRadialGradient(cxm, cym - fr * .25, 2, cxm, cym - fr * .25, fr); gr.addColorStop(0, `rgba(255,250,200,${a2})`); gr.addColorStop(.5, `rgba(255,150,40,${a2 * .9})`); gr.addColorStop(1, 'rgba(120,40,10,0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(cxm, cym - fr * .25, fr, fr * .8, 0, 0, 7); ctx.fill();
+      if (nuke && e > .6) { const st = Math.min(1, (e - .6) / 2.5), sh = rr * 1.2 * st; ctx.fillStyle = `rgba(70,55,50,${a2})`; ctx.fillRect(cxm - 14 * sc, cym - sh, 28 * sc, sh); ctx.beginPath(); ctx.ellipse(cxm, cym - sh, 60 * sc * st + 10, 30 * sc * st + 6, 0, 0, 7); ctx.fill(); }
+      ctx.strokeStyle = `rgba(255,255,255,${Math.max(0, .7 - e / 2.5)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(cxm, cym, reach * 1.05 + 5, (reach * 1.05 + 5) * .45, 0, 0, 7); ctx.stroke();
+    }
+  }
+  const k = w / (ctx.canvas.getBoundingClientRect().width || w); ctx.textAlign = 'left'; ctx.lineWidth = 4 * k; ctx.strokeStyle = '#000b'; ctx.fillStyle = '#fff';
+  const W2 = Engine.WP, l1 = 'Bãi thử vũ khí — ' + c.name, l2 = !c.tot || c.tot.Rg < 1 ? 'Chưa có bãi thử. Hãy xây "Bãi thử vũ khí" ở tab 💣 Vũ khí.' : last ? `Lần thử ${last.n}: ${W2[last.id].n} · sát thương ${(last.dmg * 100).toFixed(0)}% dân · phá hủy ${(last.rad * 100).toFixed(0)}% công trình (vòng ngoài = phạm vi phá hủy)` : 'Chưa thử nghiệm. Vào tab 💣 Vũ khí, bấm "💥 Thử" ở một loại vũ khí.';
+  ctx.font = `700 ${15 * k}px "Segoe UI",sans-serif`; ctx.strokeText(l1, 12 * k, h - 40 * k); ctx.fillText(l1, 12 * k, h - 40 * k);
+  ctx.font = `${12.5 * k}px "Segoe UI",sans-serif`; ctx.lineWidth = 3 * k; ctx.strokeText(l2, 12 * k, h - 20 * k); ctx.fillText(l2, 12 * k, h - 20 * k);
+}

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#141d2e">
+<title>Thế Giới Sống</title>
+<meta name="claude:search" content="Thế Giới Sống là game mô phỏng thế giới: 24 quốc gia mỗi nước bắt đầu 10 dân, tự xây thành phố đẳng cự, quân đội, khoa học, thương mại và chạy đua vũ trang. Người chơi đứng đầu một nước hoặc làm Thần quan sát mọi nước, soạn công văn ra lệnh cho các bộ. Giao diện tối, dùng được trên điện thoại. Giống game xây thành phố kết hợp chiến lược đế chế.">
+<style>
+:root{--bg:#0d1420;--bg2:#141d2e;--bg3:#1b2740;--line:#2a3b5c;--tx:#e6ecf7;--mut:#8b9bb8;--acc:#f2c14e;--ok:#4fd1a1;--bad:#ff6b6b;--blue:#5aa9ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);color:#1b1500;border-color:var(--acc);font-weight:600}
+button.pri{background:var(--acc);color:#1b1500;border-color:var(--acc);font-weight:600}
+button.dng{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.4;cursor:default}
+select{background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:3px 5px}
+#app{display:flex;flex-direction:column;height:100%}
+#top{display:flex;gap:10px;align-items:center;padding:6px 10px;background:var(--bg2);border-bottom:1px solid var(--line);flex-wrap:wrap}
+#top h1{font-size:16px;margin:0;color:var(--acc);white-space:nowrap}
+#date{font-variant-numeric:tabular-nums;min-width:150px}
+#spd{display:flex;gap:3px;flex-wrap:wrap}
+#qk{margin-left:auto;display:flex;gap:12px;color:var(--mut);flex-wrap:wrap}
+#qk b{color:var(--tx)}
+main{flex:1;display:flex;min-height:0}
+#mapwrap{flex:1;position:relative;min-width:0;display:flex;flex-direction:column}
+#stage{flex:1;position:relative;min-height:0;background:#0b1a30;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#cv{cursor:crosshair}#stage #cv2{display:none;cursor:grab}
+#viewbar{position:absolute;left:6px;right:6px;top:6px;display:flex;gap:5px;overflow-x:auto;z-index:3;padding-bottom:2px;scrollbar-width:none}
+#viewbar::-webkit-scrollbar{display:none}
+#viewbar button{background:#0d1420cc;white-space:nowrap;flex:none}
+#viewbar button.on{background:var(--acc)}
+#viewbar select{background:#0d1420cc;flex:none}
+#grip{display:none}
+body:not([data-v=world]) #mapbar .wm{display:none}
+#tip{position:absolute;pointer-events:none;background:#000c;border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none;white-space:nowrap}
+#mapbar{display:flex;gap:6px;padding:5px 8px;background:var(--bg2);border-top:1px solid var(--line);align-items:center;flex-wrap:wrap}
+#ticker{font-size:12px;color:var(--mut);flex:1;min-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:var(--acc);color:#1b1500;padding:7px 16px;border-radius:20px;font-weight:600;display:none}
+#side{width:430px;max-width:46vw;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg2)}
+#tabs{display:flex;flex-wrap:wrap;gap:2px;padding:5px;border-bottom:1px solid var(--line)}
+#tabs button{padding:3px 7px;font-size:12.5px;position:relative}
+#tabs .bd{position:absolute;top:-5px;right:-3px;background:var(--bad);color:#fff;border-radius:9px;font-size:10px;padding:0 5px}
+#panel{flex:1;overflow-y:auto;padding:10px}
+h3{margin:12px 0 6px;font-size:13px;color:var(--acc);text-transform:uppercase;letter-spacing:.04em}
+h3:first-child{margin-top:0}
+.card{background:var(--bg3);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.row{display:flex;align-items:center;gap:8px}
+.sp{flex:1}
+.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.acc{color:var(--acc)}
+.kpi{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.kpi div{background:var(--bg3);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.kpi small{display:block;color:var(--mut);font-size:11px}
+.kpi b{font-size:15px}
+.bar{height:8px;background:#0006;border-radius:4px;overflow:hidden;flex:1}
+.bar i{display:block;height:100%;background:var(--ok)}
+.bar.w i{background:var(--acc)}.bar.r i{background:var(--bad)}.bar.b i{background:var(--blue)}
+.lbl{width:92px;font-size:12.5px;color:var(--mut)}
+.val{width:52px;text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:3px 5px;text-align:right;border-bottom:1px solid #fff1}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:500;cursor:default}
+tr.me{background:#f2c14e22}
+tr.click{cursor:pointer}tr.click:hover{background:#ffffff0d}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+input[type=range]{flex:1;accent-color:var(--acc)}
+.tag{font-size:11px;padding:0 6px;border-radius:9px;background:#fff1;color:var(--mut)}
+.sug{border-left:3px solid var(--acc)}
+.pv{font-size:12px;color:var(--mut)}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:20;padding:12px}
+#modal .box{background:var(--bg2);border:1px solid var(--acc);border-radius:12px;max-width:520px;width:100%;padding:18px;max-height:92vh;overflow:auto}
+#modal h2{margin:0 0 6px;color:var(--acc)}
+#modal input[type=text],#modal input[type=number]{background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+#toasts{position:fixed;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;z-index:30;max-width:360px}
+.toast{background:var(--bg3);border:1px solid var(--acc);border-radius:8px;padding:7px 11px;font-size:13px;box-shadow:0 4px 14px #0008;animation:in .25s}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+@media(max-width:900px){
+ body{font-size:14px}
+ #top{padding:4px 8px;gap:4px 8px}#top h1{font-size:14px}#date{min-width:0;font-size:12px}
+ #spd{overflow-x:auto;flex-wrap:nowrap;max-width:100%;scrollbar-width:none}#spd button{flex:none;padding:6px 9px}
+ #qk{margin-left:0;gap:8px;font-size:12px;width:100%}
+ main{flex-direction:column;padding-bottom:var(--pad,46vh)}
+ #side{position:fixed;left:0;right:0;bottom:0;width:100%;max-width:none;height:var(--sheet,46vh);z-index:10;border-left:0;border-top:2px solid var(--acc);border-radius:14px 14px 0 0;box-shadow:0 -6px 20px #0009;transition:height .18s}
+ #grip{display:block;text-align:center;padding:5px 0 2px;color:var(--mut);font-size:12px;cursor:pointer;user-select:none}
+ #grip i{display:block;width:44px;height:4px;border-radius:3px;background:var(--line);margin:0 auto 3px}
+ #tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#tabs button{flex:none;padding:7px 10px}
+ #panel{padding:8px;-webkit-overflow-scrolling:touch}
+ .kpi{grid-template-columns:1fr 1fr}
+ .lbl{width:78px}
+ button,select{min-height:34px}
+ input[type=range]{height:28px}
+ #mapbar{padding:4px 6px;gap:4px}#mapbar #ticker{display:none}
+ #banner{font-size:13px;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
+ #toasts{left:8px;right:8px;bottom:calc(var(--sheet,46vh) + 8px);max-width:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <h1>🌍 Thế Giới Sống</h1>
+    <div id="date">—</div>
+    <div id="spd"></div>
+    <div id="qk"></div>
+  </header>
+  <main>
+    <section id="mapwrap">
+      <div id="stage"><canvas id="cv"></canvas><canvas id="cv2"></canvas><div id="viewbar"></div><div id="tip"></div><div id="banner"></div></div>
+      <div id="mapbar">
+        <span class="mut wm">Bản đồ:</span><span id="modes" class="wm"></span>
+        <label class="mut wm"><input type="checkbox" id="chkTrade" checked> tuyến thương mại</label>
+        <span id="ticker"></span>
+        <span id="bSave" class="mut" title="Game tự lưu liên tục, không cần bấm lưu" style="font-size:12px;padding:0 6px">☁️ Tự lưu</span><button id="bNew">🌱 Thế giới mới</button>
+      </div>
+    </section>
+    <aside id="side"><div id="grip"><i></i><span id="gripTx">▲ kéo lên / xuống</span></div><nav id="tabs"></nav><div id="panel"></div></aside>
+  </main>
+</div>
+<div id="modal"><div class="box" id="mbox"></div></div>
+<div id="toasts"></div>
+<script>try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){var _m={};Object.defineProperty(window,'localStorage',{value:{getItem:function(k){return k in _m?_m[k]:null},setItem:function(k,v){_m[k]=String(v)},removeItem:function(k){delete _m[k]},clear:function(){_m={}}}})}</script>
+<script src="engine.js"></script>
+<script src="city.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

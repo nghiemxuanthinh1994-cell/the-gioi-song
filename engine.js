@@ -1,0 +1,1274 @@
+/* engine.js — lõi mô phỏng "Thế Giới Sống"
+   Chạy được cả trong trình duyệt (window.Engine) lẫn Node (module.exports) để kiểm tra số liệu.
+   Mọi con số là tự đặt cho bản dựng thử, không lấy từ nguồn nào. */
+(function (root) {
+'use strict';
+
+const GW = 150, GH = 84, SEA = 65535;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function R(W) { // số ngẫu nhiên của thế giới (lưu được trạng thái)
+  const a = (W.rs = (W.rs + 0x6D2B79F5) | 0);
+  let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+}
+
+/* ───────── Danh mục ───────── */
+const B = {
+  house:    { n: 'Nhà ở',            cost: 30,  dur: 10,  priv: true },
+  farm:     { n: 'Trang trại',       cost: 40,  dur: 15,  priv: true },
+  mine:     { n: 'Mỏ khoáng sản',    cost: 60,  dur: 25,  priv: true },
+  factory:  { n: 'Nhà máy',          cost: 150, dur: 45,  priv: true },
+  market:   { n: 'Chợ & thương mại', cost: 80,  dur: 20,  priv: true },
+  school:   { n: 'Trường học',       cost: 120, dur: 30 },
+  hospital: { n: 'Bệnh viện',        cost: 150, dur: 40 },
+  infra:    { n: 'Đường & cảng',     cost: 100, dur: 40 },
+  barracks: { n: 'Doanh trại',       cost: 100, dur: 25 },
+  lab:      { n: 'Viện nghiên cứu',  cost: 200, dur: 60 },
+  arsenal:  { n: 'Xưởng vũ khí',     cost: 250, dur: 50 },
+  range:    { n: 'Bãi thử vũ khí',   cost: 200, dur: 40 },
+  matlab:   { n: 'Cơ sở vật liệu đặc biệt', cost: 300, dur: 60 },
+  stadium:  { n: 'Sân vận động',     cost: 250, dur: 50 },
+  airport:  { n: 'Sân bay',          cost: 300, dur: 60 },
+};
+const BKEYS = Object.keys(B);
+const PRIV = BKEYS.filter(k => B[k].priv);
+
+const MINS = {
+  nong:      { n: 'Bộ Nông nghiệp', ic: '🌾', b: ['farm'], ms: [
+    ['Tự cung lương thực', { foodKeep: 30 }], ['Xuất khẩu nông sản', { foodKeep: -12, trade: .08 }], ['Cải tạo đồng ruộng', { farm: .12 }]] },
+  congthuong:{ n: 'Bộ Công thương', ic: '🏭', b: ['mine', 'factory', 'market'], ms: [
+    ['Công nghiệp hóa', { factory: .1, mine: .05 }], ['Thương mại hóa', { trade: .15 }], ['Cải cách thuế quan', { taxEff: .08 }]] },
+  giaoduc:   { n: 'Bộ Giáo dục', ic: '🎓', b: ['school'], ms: [
+    ['Phổ cập giáo dục', { edu: 8 }], ['Đào tạo kỹ sư', { sci: .1 }], ['Giáo dục nghề', { factory: .05, farm: .05 }]] },
+  yte:       { n: 'Bộ Y tế', ic: '🏥', b: ['hospital'], ms: [
+    ['Y tế dự phòng', { health: 8 }], ['Khuyến sinh', { popGrow: .3 }], ['Y tế quân đội', { mil: .05, health: 3 }]] },
+  xaydung:   { n: 'Bộ Xây dựng & Giao thông', ic: '🛣️', b: ['infra', 'house', 'stadium', 'airport'], ms: [
+    ['Mạng lưới đường', { trade: .1, build: .1 }], ['Nhà ở xã hội', { popCap: .15 }], ['Công trường tốc độ', { build: .2 }]] },
+  quocphong: { n: 'Bộ Quốc phòng', ic: '🛡️', b: ['barracks'], ms: [
+    ['Phòng thủ vững chắc', { mil: .1, stab: 3 }], ['Tinh binh', { mil: .2 }], ['Dân quân', { troopCost: .3 }]] },
+  khoahoc:   { n: 'Bộ Khoa học', ic: '🔬', b: ['lab'], ms: [
+    ['Nghiên cứu cơ bản', { sci: .15 }], ['Ứng dụng công nghiệp', { factory: .08, farm: .05 }], ['Hợp tác quốc tế', { sci: .08, trade: .05 }]] },
+  ngoaigiao: { n: 'Bộ Ngoại giao', ic: '🤝', b: [], ms: [
+    ['Hòa hiếu', { relGain: 1.5 }], ['Ngoại giao kinh tế', { trade: .12 }], ['Cứng rắn', { mil: .08, relGain: -1 }]] },
+};
+const MKEYS = Object.keys(MINS);
+
+const TECHS = [
+  { id: 'nong1', n: 'Cày sắt', br: 'Nông nghiệp', cost: 4800, req: [], fx: { farm: .10 } },
+  { id: 'nong2', n: 'Thủy lợi', br: 'Nông nghiệp', cost: 12000, req: ['nong1'], fx: { farm: .15 } },
+  { id: 'nong3', n: 'Cơ giới nông nghiệp', br: 'Nông nghiệp', cost: 38400, req: ['nong2', 'cong2'], fx: { farm: .25 } },
+  { id: 'cong1', n: 'Luyện kim', br: 'Công nghiệp', cost: 7200, req: [], fx: { mine: .15 } },
+  { id: 'cong2', n: 'Máy hơi nước', br: 'Công nghiệp', cost: 19200, req: ['cong1'], fx: { factory: .20, mine: .10 } },
+  { id: 'cong3', n: 'Điện khí hóa', br: 'Công nghiệp', cost: 48000, req: ['cong2'], fx: { factory: .25, build: .10 } },
+  { id: 'gd1', n: 'Chữ viết phổ cập', br: 'Giáo dục', cost: 6000, req: [], fx: { edu: 8 } },
+  { id: 'gd2', n: 'In ấn', br: 'Giáo dục', cost: 14400, req: ['gd1'], fx: { sci: .10 } },
+  { id: 'gd3', n: 'Đại học', br: 'Giáo dục', cost: 33600, req: ['gd2'], fx: { sci: .20, edu: 10 } },
+  { id: 'yt1', n: 'Vệ sinh công cộng', br: 'Y tế', cost: 8400, req: [], fx: { health: 8 } },
+  { id: 'yt2', n: 'Kháng sinh', br: 'Y tế', cost: 36000, req: ['yt1', 'gd2'], fx: { health: 15, popGrow: .15 } },
+  { id: 'tm1', n: 'Đường sắt', br: 'Thương mại', cost: 16800, req: ['cong1'], fx: { trade: .20, build: .10 } },
+  { id: 'tm2', n: 'Ngân hàng', br: 'Thương mại', cost: 21600, req: ['gd1'], fx: { taxEff: .10 } },
+  { id: 'tm3', n: 'Vận tải viễn dương', br: 'Thương mại', cost: 43200, req: ['tm1'], fx: { trade: .30 } },
+  { id: 'qs1', n: 'Luyện thép', br: 'Quân sự', cost: 12000, req: ['cong1'], fx: { mil: .15 } },
+  { id: 'qs2', n: 'Thuốc súng', br: 'Quân sự', cost: 28800, req: ['qs1'], fx: { mil: .25 } },
+  { id: 'vk1', n: 'Thuốc nổ công nghiệp', br: 'Vũ khí', cost: 30000, req: ['qs2'], fx: { mil: .05 } },
+  { id: 'vk2', n: 'Hàng không', br: 'Vũ khí', cost: 60000, req: ['qs2', 'cong3'], fx: { mil: .05 } },
+  { id: 'vk3', n: 'Tên lửa', br: 'Vũ khí', cost: 90000, req: ['vk2', 'gd3'], fx: { mil: .05 } },
+  { id: 'vk4', n: 'Vật lý hạt nhân', br: 'Vũ khí', cost: 150000, req: ['gd3', 'cong3'], fx: { sci: .05 } },
+  { id: 'vk5', n: 'Nhiệt hạch', br: 'Vũ khí', cost: 320000, req: ['vk4', 'vk3'], fx: { sci: .05 } },
+  { id: 'qs3', n: 'Cơ giới quân sự', br: 'Quân sự', cost: 62400, req: ['qs2', 'cong3'], fx: { mil: .40 } },
+];
+const TECH = {}; TECHS.forEach(t => TECH[t.id] = t);
+
+const GOODS = ['food', 'mats', 'goods'];
+const PRICE = { food: 1.6, mats: 2.2, goods: 5.5 };
+const GNAME = { food: 'Lương thực', mats: 'Nguyên liệu', goods: 'Hàng hóa' };
+const CONT = ['Châu Á', 'Châu Âu', 'Châu Phi', 'Bắc Mỹ', 'Nam Mỹ', 'Châu Đại Dương'];
+
+const PRE = ['Ar', 'Bel', 'Cal', 'Dor', 'El', 'Fen', 'Gal', 'Hel', 'Isk', 'Jor', 'Kal', 'Lor', 'Mar', 'Nor', 'Or', 'Pel', 'Qir', 'Ras', 'Sel', 'Tar', 'Ul', 'Val', 'Wen', 'Xan', 'Yor', 'Zar', 'Am', 'Bor', 'Cer', 'Dal', 'Eri', 'Fal', 'Gor', 'Hav', 'Ivo', 'Kes', 'Lum', 'Mir', 'Nav', 'Ost'];
+const SUF = ['dia', 'land', 'mark', 'via', 'nia', 'stan', 'ora', 'ria', 'ton', 'gard', 'os', 'heim', 'mere', 'ova'];
+const CSUF = ['ville', 'port', 'burg', 'ton', 'ford', 'haven', 'by', 'wick', 'cester', 'dale', 'polis', 'grad'];
+const FN = ['An', 'Bình', 'Cường', 'Dũng', 'Hà', 'Khoa', 'Lan', 'Minh', 'Nam', 'Phong', 'Quang', 'Sơn', 'Thảo', 'Việt', 'Yến', 'Alex', 'Maria', 'Chen', 'Ivan', 'Omar', 'Sofia', 'Kenji', 'Priya', 'Lucas', 'Amara', 'Hugo', 'Elena', 'Tariq'];
+const LN = ['Nguyễn', 'Trần', 'Lê', 'Smith', 'Garcia', 'Wang', 'Kim', 'Ivanov', 'Santos', 'Müller', 'Okafor', 'Rossi', 'Tanaka', 'Singh', 'Dubois', 'Haddad'];
+
+function pick(W, arr) { return arr[Math.floor(R(W) * arr.length)]; }
+function pname(W) { return pick(W, FN) + ' ' + pick(W, LN); }
+function hsl2rgb(h, s, l) {
+  s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+
+/* ───────── Địa hình ───────── */
+function makeNoise(seed) {
+  const r = mulberry32(seed), N = 64, lat = new Float32Array(N * N);
+  for (let i = 0; i < lat.length; i++) lat[i] = r();
+  const sm = t => t * t * (3 - 2 * t);
+  function vn(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = sm(x - xi), yf = sm(y - yi);
+    const a = lat[(yi & 63) * N + (xi & 63)], b = lat[(yi & 63) * N + ((xi + 1) & 63)];
+    const c = lat[((yi + 1) & 63) * N + (xi & 63)], d = lat[((yi + 1) & 63) * N + ((xi + 1) & 63)];
+    return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
+  }
+  return (x, y) => { let s = 0, a = .5, f = 1, tot = 0; for (let o = 0; o < 4; o++) { s += a * vn(x * f, y * f); tot += a; a *= .5; f *= 2.1; } return s / tot; };
+}
+function genTerrain(seed) {
+  const n = makeNoise(seed ^ 0x51ed), r = mulberry32(seed ^ 0x77);
+  const C = [[24, 28, 21], [60, 22, 20], [75, 57, 22], [106, 26, 24], [132, 55, 19], [33, 61, 20]]
+    .map(([x, y, rr]) => [x + (r() - .5) * 6, y + (r() - .5) * 6, rr * (0.92 + r() * .2)]);
+  const elev = new Float32Array(GW * GH), cont = new Int8Array(GW * GH).fill(-1);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    let d1 = 1e9, d2 = 1e9, i1 = -1;
+    for (let k = 0; k < C.length; k++) {
+      const d = Math.hypot(x - C[k][0], y - C[k][1]);
+      if (d < d1) { d2 = d1; d1 = d; i1 = k; } else if (d < d2) d2 = d;
+    }
+    const h = 1 - d1 / C[i1][2] + (n(x / 8, y / 8) - .5) * .95;
+    const i = y * GW + x; elev[i] = h;
+    if (h > .18 && d2 - d1 > 3.5) cont[i] = i1;
+  }
+  // chỉ giữ mảnh liền lớn nhất của mỗi châu lục
+  const seen = new Uint8Array(GW * GH);
+  for (let k = 0; k < 6; k++) {
+    let best = null;
+    for (let s = 0; s < GW * GH; s++) {
+      if (cont[s] !== k || seen[s]) continue;
+      const comp = [s], st = [s]; seen[s] = 1;
+      while (st.length) {
+        const i = st.pop(), x = i % GW, y = (i / GW) | 0;
+        for (const j of [x > 0 ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, y > 0 ? i - GW : -1, y < GH - 1 ? i + GW : -1]) {
+          if (j >= 0 && cont[j] === k && !seen[j]) { seen[j] = 1; comp.push(j); st.push(j); }
+        }
+      }
+      if (!best || comp.length > best.length) best = comp;
+    }
+    for (let s = 0; s < GW * GH; s++) if (cont[s] === k) cont[s] = -2;
+    if (best) for (const i of best) cont[i] = k;
+  }
+  for (let s = 0; s < GW * GH; s++) if (cont[s] === -2) cont[s] = -1;
+  return { elev, cont };
+}
+
+function assignCells(W) {
+  const T = W.terr, cell = new Uint16Array(GW * GH).fill(SEA);
+  const byCont = [[], [], [], [], [], []];
+  for (const t of W.cities) { t.area = 0; byCont[t.cont].push(t); }
+  for (let i = 0; i < GW * GH; i++) {
+    const k = T.cont[i]; if (k < 0) continue;
+    const x = i % GW, y = (i / GW) | 0; let bd = 1e9, bi = SEA;
+    for (const t of byCont[k]) { const d = (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y); if (d < bd) { bd = d; bi = t.id; } }
+    cell[i] = bi; if (bi !== SEA) W.cities[bi].area++;
+  }
+  W.cell = cell;
+}
+function rebuild(W) {
+  W.byC = W.countries.map(() => []);
+  for (const t of W.cities) if (t.on) W.byC[t.cid].push(t);
+  calcAdj(W);
+}
+function calcAdj(W) {
+  const adj = {}; W.countries.forEach(c => adj[c.id] = {});
+  const cell = W.cell, own = i => cell[i] === SEA ? -1 : W.cities[cell[i]].cid;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x, a = own(i); if (a < 0) continue;
+    if (x < GW - 1) { const b = own(i + 1); if (b >= 0 && b !== a) { adj[a][b] = adj[b][a] = true; } }
+    if (y < GH - 1) { const b = own(i + GW); if (b >= 0 && b !== a) { adj[a][b] = adj[b][a] = true; } }
+  }
+  W.adj = adj;
+}
+
+/* ───────── Tạo thế giới ───────── */
+function emptyBuildings() { const b = {}; BKEYS.forEach(k => b[k] = 0); return b; }
+function calcFx(c) {
+  const fx = {};
+  for (const k of MKEYS) { const m = MINS[k].ms[c.mins[k].mission][1]; for (const e in m) fx[e] = (fx[e] || 0) + m[e]; }
+  for (const id in c.tech.have) { const f = TECH[id].fx; for (const e in f) fx[e] = (fx[e] || 0) + f[e]; }
+  c.fx = fx;
+}
+const eff = (c, k) => c.fx[k] || 0;
+
+function newWorld(seed) {
+  seed = seed | 0 || 12345;
+  const W = { v: 1, seed, rs: (seed * 2654435761) ^ 0x1234567, day: 0, t0: Date.now(), cities: [], countries: [], wars: [], log: [], sug: [], sid: 0, player: -1, speed: 1, techFirst: {}, lid: 0 };
+  W.terr = genTerrain(seed);
+  const r = mulberry32(seed ^ 0xface), T = W.terr;
+  const usedC = new Set(), usedT = new Set();
+  const uname = (pool, used, W2) => { for (let k = 0; k < 200; k++) { const s = pick(W2, PRE) + pick(W2, pool); if (!used.has(s)) { used.add(s); return s; } } return pick(W2, PRE) + pick(W2, pool) + Math.floor(R(W2) * 99); };
+  let cid = 0;
+  for (let k = 0; k < 6; k++) {
+    const L = []; for (let i = 0; i < GW * GH; i++) if (T.cont[i] === k) L.push(i);
+    if (L.length < 60) throw new Error('Lục địa ' + k + ' quá nhỏ (' + L.length + ') với seed ' + seed);
+    const cen = [L[Math.floor(r() * L.length)]];
+    while (cen.length < 4) {
+      let best = -1, bd = -1;
+      for (let s = 0; s < L.length; s += 3) {
+        const i = L[s], x = i % GW, y = (i / GW) | 0; let md = 1e9;
+        for (const c of cen) { const d = Math.hypot(x - c % GW, y - ((c / GW) | 0)); if (d < md) md = d; }
+        if (md > bd) { bd = md; best = i; }
+      }
+      cen.push(best);
+    }
+    for (const ci of cen) {
+      const cx = ci % GW, cy = (ci / GW) | 0;
+      const co = mkCountry(W, cid, uname(SUF, usedC, W), k);
+      W.countries.push(co);
+      const seeds = [ci];
+      for (let n = 0; n < 3; n++) {
+        let pk = -1;
+        for (let tr = 0; tr < 80 && pk < 0; tr++) {
+          const i = L[Math.floor(r() * L.length)], x = i % GW, y = (i / GW) | 0;
+          if (Math.hypot(x - cx, y - cy) > 11) continue;
+          if (seeds.every(s => Math.hypot(x - s % GW, y - ((s / GW) | 0)) > 4)) pk = i;
+        }
+        seeds.push(pk >= 0 ? pk : L[Math.floor(r() * L.length)]);
+      }
+      seeds.forEach((s, n) => {
+        const t = { id: W.cities.length, cid, cont: k, x: s % GW, y: (s / GW) | 0, name: uname(CSUF, usedT, W), on: n === 0, pop: n === 0 ? 10 : 0, wealth: n === 0 ? 200 : 0, b: emptyBuildings(), q: [], area: 0 };
+        if (n === 0) Object.assign(t.b, { house: 1, farm: 1 });
+        W.cities.push(t); if (n === 0) co.cap = t.id;
+      });
+      cid++;
+    }
+  }
+  assignCells(W); rebuild(W);
+  W.countries.forEach(c => calcFx(c));
+  W.countries.forEach(c => stepProbe(W, c));
+  W.countries.forEach(c => { for (const o of W.countries) if (o.id !== c.id) c.rel[o.id] = 0; });
+  logEv(W, 'Thế giới được khai sinh: 6 châu lục, 24 quốc gia, mỗi nước chỉ có 10 dân.');
+  return W;
+}
+
+function mkCountry(W, id, name, cont) {
+  const c = {
+    id, name, cont, hue: (id * 137.5) % 360, cap: -1, dead: false,
+    leader: { name: pname(W), iq: Math.round(45 + R(W) * 45), amb: +R(W).toFixed(2), age0: 42 + Math.floor(R(W) * 14), since: 0 },
+    treasury: 1000, food: 60, mats: 30, goods: 20,
+    tax: { inc: .25, corp: .20, tariff: .10 },
+    stat: { happy: 60, edu: 30, health: 50, infra: 5, stab: 60 },
+    troops: 0, tech: { have: {}, cur: null, prog: 0 },
+    mins: {}, rel: {}, trade: {}, nw: 0, fx: {}, hist: [], tot: null, r: null,
+    gdp: 0, rev: 0, upkeep: 0, exp: 0, imp: 0, mexp: 0, mimp: 0, vol: {}, mvol: {}, accRev: 0, accSpend: 0,
+  };
+  const bud = { nong: .10, congthuong: .08, giaoduc: .08, yte: .08, xaydung: .10, quocphong: .06, khoahoc: .05, ngoaigiao: .03 };
+  for (const k of MKEYS) c.mins[k] = { minister: { name: pname(W), skill: 60, since: 0 }, budget: bud[k], prio: 1, mission: 0, fund: 0 };
+  c.color = hsl2rgb(c.hue, 58, 52);
+  return c;
+}
+
+function logEv(W, text, cid, imp) { W.log.push({ i: ++W.lid, d: W.day, t: text, c: cid == null ? -1 : cid, imp: !!imp }); if (W.log.length > 500) W.log.splice(0, 100); }
+const isP = (W, c) => c.id === W.player && !W.god;
+
+/* ───────── Mô phỏng một ngày ───────── */
+const hcap = (c, t) => (12 + 20 * t.b.house) * (1 + eff(c, 'popCap'));
+function qn(t, ty) { let n = 0; for (const q of t.q) if (q.ty === ty) n++; return n; }
+const bcost = (t, ty) => B[ty].cost * (1 + 0.07 * t.b[ty]);
+
+let CURW = null;
+function W_EV(c) { const ev = CURW && CURW.ev; if (!ev) return null; return { soon: ev.host == null && CURW.day >= ev.next - 1825 && CURW.day < ev.next + 30 }; }
+function need(c, t, ty) {
+  const b = t.b, r = c.r, q = qn(t, ty), cq = c.qc[ty] || 0, pop = t.pop, P = c.tot.P; let s = 0;
+  switch (ty) {
+    case 'house': s = (pop / (hcap(c, t) + q * 20) - 0.7) * 8; break;
+    case 'farm': s = (1.25 - (r.food + cq * r.farmU)) * 6 + 0.1; break;
+    case 'mine': s = (c.tot.Fa + (c.qc.factory || 0) > 0) ? (1.1 - (r.matsR + cq * r.mineU)) * 4 + 0.1 : 0; break;
+    case 'factory': s = P < 60 ? 0 : (1.2 - (r.goods + cq * r.factU)) * 5 + (r.matsR > 1.3 ? 0.8 : 0) + (c.tot.Fa <= 0 ? 1 : 0); break;
+    case 'market': s = pop < 40 ? 0 : (pop / 120 - (b.market + q)) * 2 + 0.1; break;
+    case 'school': s = (pop / 200 - (b.school + q)) * 3; break;
+    case 'hospital': s = (pop / 300 - (b.hospital + q)) * 3; break;
+    case 'infra': s = (pop / 300 + (pop > 150 ? 1 : 0) - (b.infra + q)) * 1.5; break;
+    case 'barracks': s = pop < 100 ? 0 : ((c.troops >= (P * 0.03 + c.tot.Ba * 15) * 0.9 ? 1.6 : 0.1) * (0.2 + c.leader.amb) - q - (b.barracks >= 1 + pop / 600 ? 1 : 0)); break;
+    case 'stadium': { const ev = W_EV(c); s = ev && ev.soon && P > 150 && !(c.tot.St + (c.qc.stadium || 0)) ? 3.2 : (P > 3000 ? (P / 25000 - (c.tot.St + q)) * 0.8 : 0); if (pop < 100) s = 0; break; }
+    case 'airport': { const ev = W_EV(c); if (ev && ev.soon && P > 150 && c.stat.infra >= 25 && !(c.tot.Ap + (c.qc.airport || 0))) { s = 3; break; } } s = c.stat.infra < 30 || P < 600 ? 0 : (P / 30000 + 0.3 - (c.tot.Ap + (c.qc.airport || 0))) * 1.2; break;
+    case 'lab': s = (pop / 800 + (pop > 300 ? 0.5 : 0) - (b.lab + q)) * 3; break;
+  }
+  return s;
+}
+const noise = (W, c) => (100 - c.leader.iq) / 100 * 2.2 * R(W);
+
+let URG = false;
+function startBuild(W, c, t, ty, pub, durMul) {
+  if (URG) durMul = (durMul || 1) * 0.5;
+  const dur = Math.max(2, Math.ceil(B[ty].dur / (1 + eff(c, 'build')) * (durMul || 1)));
+  t.q.push({ ty, fin: W.day + dur, pub: !!pub, from: W.day, urg: URG ? 1 : 0 });
+}
+
+function stepCountry(W, c) {
+  const cs = W.byC[c.id]; if (!cs.length) return;
+  const gov = 0.4 + c.leader.iq / 90, st = c.stat;
+  const T = { P: 0, F: 0, M: 0, Fa: 0, Mk: 0, S: 0, Ho: 0, I: 0, Ba: 0, L: 0, H: 0, Ars: 0, Rg: 0, Mt: 0, St: 0, Ap: 0, nc: cs.length };
+  c.qc = {};
+  for (const t of cs) {
+    const b = t.b; T.P += t.pop; T.F += b.farm; T.M += b.mine; T.Fa += b.factory; T.Mk += b.market; T.S += b.school; T.Ho += b.hospital; T.I += b.infra; T.Ba += b.barracks; T.L += b.lab; T.H += b.house; T.St += b.stadium || 0; T.Ap += b.airport || 0; T.Ars += b.arsenal || 0; T.Rg += b.range || 0; T.Mt += b.matlab || 0;
+    for (const q of t.q) c.qc[q.ty] = (c.qc[q.ty] || 0) + 1;
+  }
+  c.tot = T; const P = T.P;
+  const eduF = 0.8 + st.edu / 250, stabF = 0.6 + 0.4 * st.stab / 100, unr = st.happy < 25 ? 0.8 : 1;
+  const k = gov * eduF * stabF * unr;
+  const foodP = T.F * 14 * (1 + eff(c, 'farm')) * k;
+  const matsP = T.M * 12 * (1 + eff(c, 'mine')) * k;
+  const mh = c.mats + matsP, cap = T.Fa * 10, use = Math.min(cap, mh);
+  const fy = 1.4 * (1 + eff(c, 'factory')) * k;
+  const goodsP = use * fy; c.mats = mh - use;
+  const foodNeed = P * 0.12, goodsNeed = P * 0.05;
+  c.food += foodP - foodNeed; c.goods += goodsP - goodsNeed;
+  const starve = c.food < 0, short = c.goods < 0;
+  if (starve) c.food = 0; if (short) c.goods = 0;
+  c.food = Math.min(c.food, foodNeed * 150); c.goods = Math.min(c.goods, goodsNeed * 150); c.mats = Math.min(c.mats, 2000 + cap * 60);
+  c.starve = starve; c.short = short;
+  c.r = {
+    food: foodP / foodNeed, farmU: 14 * (1 + eff(c, 'farm')) * k / foodNeed,
+    goods: cap * fy / goodsNeed, factU: 10 * fy / goodsNeed,
+    matsR: matsP / Math.max(10, cap), mineU: 12 * (1 + eff(c, 'mine')) * k / Math.max(10, cap),
+  };
+  c.fp = foodP; c.mp = matsP; c.gp = goodsP;
+
+  // dân số
+  for (const t of cs) {
+    const cp = hcap(c, t);
+    let g = 0.0035 * gov * (0.6 + st.health / 100) * (1 + eff(c, 'popGrow')) * t.pop * (1 - t.pop / cp);
+    if (starve) g = -t.pop * 0.002; else if (g < 0) g = Math.max(g, -t.pop * 0.0005);
+    t.pop = Math.max(2, t.pop + g);
+  }
+
+  // kinh tế & thuế
+  const service = P * 0.6 * (1 + 0.1 * Math.min(T.Mk, T.nc * 3)) * gov;
+  const gdp = (Math.min(foodP, foodNeed * 2) * 1.5 + matsP * 2 + Math.min(goodsP, goodsNeed * 2) * 5 + service) * (c.evBoost && c.evBoost.until > W.day ? 1 + c.evBoost.v : 1);
+  const rate = c.tax.inc * .55 + c.tax.corp * .45;
+  const rev = gdp * rate * (1 + eff(c, 'taxEff')) * (0.7 + 0.3 * st.stab / 100);
+  const net = gdp * (1 - rate) * (1 - c.tax.corp * 0.2);
+  for (const t of cs) t.wealth += net * 0.45 * (t.pop / P);
+  const upkeep = c.troops * 0.04 * (1 - eff(c, 'troopCost')) + T.nc * 1 + P * 0.01;
+  let bs = 0; for (const key of MKEYS) bs += c.mins[key].budget;
+  const bscale = bs > 0.95 ? 0.95 / bs : 1; bs = Math.min(bs, 0.95);
+  if (c.treasury >= 0) for (const key of MKEYS) c.mins[key].fund += rev * c.mins[key].budget * bscale;
+  c.treasury += rev * (c.treasury >= 0 ? (1 - bs) : 1) - upkeep;
+  if (c.treasury < -60000) c.treasury = -60000;
+  c.gdp = gdp; c.rev = rev; c.upkeep = upkeep; c.accRev += rev; c.accSpend += upkeep;
+
+  // chỉ số xã hội
+  const covS = T.S * 200 / P, covH = T.Ho * 300 / P;
+  const eduT = clamp(15 + 60 * Math.min(1.3, covS) + eff(c, 'edu'), 0, 100);
+  const hT = clamp(25 + 45 * Math.min(1.3, covH) + (starve ? -25 : Math.min(10, (c.r.food - 1) * 20)) + eff(c, 'health'), 0, 100);
+  const taxPen = c.tax.inc * 60 + c.tax.corp * 25 + c.tax.tariff * 10;
+  const hapT = clamp(72 - taxPen + (st.health - 50) * .25 + (st.edu - 50) * .1 + (starve ? -25 : 3) + (short ? -5 : 3) - c.nw * 8 + (c.treasury < 0 ? -8 : 0) + eff(c, 'stab'), 0, 100);
+  st.edu += (eduT - st.edu) * 0.02; st.health += (hT - st.health) * 0.02; st.happy += (hapT - st.happy) * 0.03; st.stab += (st.happy - st.stab) * 0.02;
+  st.infra = clamp(5 + T.I / T.nc * 14, 0, 100);
+
+  // công trình hoàn thành
+  for (const t of cs) {
+    if (!t.q.length) continue;
+    const rest = [];
+    for (const q of t.q) {
+      if (q.fin <= W.day) { t.b[q.ty]++; if (isP(W, c) && ['factory', 'hospital', 'school', 'lab', 'infra', 'barracks'].includes(q.ty)) logEv(W, `${t.name}: hoàn thành ${B[q.ty].n}.`, c.id); }
+      else rest.push(q);
+    }
+    t.q = rest;
+  }
+
+  // tư nhân & doanh nghiệp tự xây
+  for (const t of cs) {
+    if ((W.day + t.id) % 3) continue;
+    const slots = 2 + Math.floor(t.b.market / 3); let np = 0; for (const q of t.q) if (!q.pub) np++;
+    if (np >= slots) continue;
+    let bt = null, bs2 = 0.5;
+    for (const ty of PRIV) { const s = need(c, t, ty) + noise(W, c); if (s > bs2) { bs2 = s; bt = ty; } }
+    if (bt) { const cost = bcost(t, bt) * (1 + c.tax.corp * 0.5); if (t.wealth >= cost) { t.wealth -= cost; startBuild(W, c, t, bt, false); } }
+  }
+
+  // các bộ
+  const PC = [1, 1, 1.12, 1.3], PD = [1, 1, .8, .65];
+  for (const key of MKEYS) {
+    const m = c.mins[key], def = MINS[key], me = 0.7 + m.minister.skill / 150;
+    if (m.prio === 0) continue;
+    if (def.b.length && m.fund >= 30) {
+      let bt = null, bc = null, bsc = 0.5;
+      for (const t of cs) {
+        let pq = 0; for (const q of t.q) if (q.pub) pq++;
+        if (pq >= 2) continue;
+        for (const ty of def.b) { const s = need(c, t, ty) + noise(W, c) * (1.1 - m.minister.skill / 100); if (s > bsc) { bsc = s; bt = ty; bc = t; } }
+      }
+      if (bt) {
+        const cost = bcost(bc, bt) / me * PC[m.prio];
+        if (m.fund >= cost) { m.fund -= cost; startBuild(W, c, bc, bt, true, PD[m.prio]); m.note = `Khởi công ${B[bt].n} tại ${bc.name}`; }
+      }
+    }
+    if (key === 'quocphong') {
+      const tcap = (P * 0.03 + T.Ba * 15) * (c.draft == null ? 1 : c.draft), tc = 5 * (1 - eff(c, 'troopCost'));
+      if (c.troops < tcap && m.fund >= tc * 4) { const n = Math.min(m.fund / tc, tcap - c.troops, 20); c.troops += n; m.fund -= n * tc; }
+      else if (c.troops > tcap) c.troops -= (c.troops - tcap) * (c.draft != null && c.draft < 1 ? 0.04 : 0.01);
+    } else if (key === 'khoahoc') {
+      if (m.fund >= 10) { const sp = Math.min(m.fund, 20); c.tech.prog += sp * 1.0 * me; m.fund -= sp; }
+    } else if (key === 'ngoaigiao') {
+      if (m.fund >= 20) {
+        const os = W.countries.filter(o => !o.dead && o.id !== c.id && c.rel[o.id] < 40 && !c.trade[o.id]);
+        if (os.length) { const o = os[Math.floor(R(W) * os.length)]; addRel(c, o, 2 * me); m.fund -= 20; }
+      }
+    }
+    if (m.fund > 400) { const ex = (m.fund - 400) * 0.02; m.fund -= ex; c.treasury += ex; }
+  }
+
+  // khoa học
+  const sciRate = (T.L * 2 + Math.sqrt(P) * 0.3 + st.edu / 50) * (1 + eff(c, 'sci')) * gov;
+  c.sciRate = sciRate; c.tech.prog += sciRate;
+  const cur = c.tech.cur && TECH[c.tech.cur];
+  if (cur && c.tech.prog >= cur.cost) {
+    c.tech.prog -= cur.cost; c.tech.have[cur.id] = 1; c.tech.cur = null; calcFx(c);
+    if (!W.techFirst[cur.id]) { W.techFirst[cur.id] = c.id; logEv(W, `${c.name} là nước đầu tiên đạt công nghệ "${cur.n}".`, c.id, false); }
+    else if (isP(W, c)) logEv(W, `Nghiên cứu xong "${cur.n}".`, c.id, false);
+  }
+}
+
+function addRel(a, b, d) {
+  a.rel[b.id] = clamp((a.rel[b.id] || 0) + d, -100, 100);
+  b.rel[a.id] = clamp((b.rel[a.id] || 0) + d, -100, 100);
+}
+const atWar = (W, a, b) => W.wars.some(w => (w.a === a && w.b === b) || (w.a === b && w.b === a));
+const power = (c, def) => (c.troops * (1 + eff(c, 'mil')) + armsPow(c)) * (0.6 + 0.4 * c.stat.stab / 100) * (def ? 1.15 : 1);
+const maxPartners = c => 2 + Math.floor(c.stat.infra / 25);
+const partners = c => Object.keys(c.trade).length;
+
+/* ───────── Thương mại hằng tuần ───────── */
+function target(c, g) {
+  const T = c.tot; if (!T) return 0;
+  if (g === 'food') return T.P * 0.12 * (40 + eff(c, 'foodKeep'));
+  if (g === 'goods') return T.P * 0.05 * 40;
+  return T.Fa * 10 * 20;
+}
+function tradeWeek(W) {
+  for (const c of W.countries) if (!c.dead) c.nvol = {};
+  for (const a of W.countries) {
+    if (a.dead) continue;
+    for (const bid of Object.keys(a.trade)) {
+      const b = W.countries[+bid];
+      if (!b || b.dead || !b.trade[a.id] || atWar(W, a.id, b.id)) { delete a.trade[bid]; if (b) delete b.trade[a.id]; continue; }
+      if (a.id > b.id) continue;
+      const capm = Math.min(a.stat.infra, b.stat.infra) / 100 * 60 * (1 + eff(a, 'trade') + eff(b, 'trade') + .06 * Math.min(3, (a.tot.Ap || 0) + (b.tot.Ap || 0))) + 6;
+      const ca = W.cities[a.cap], cb = W.cities[b.cap];
+      const dist = Math.hypot(ca.x - cb.x, ca.y - cb.y), land = W.adj[a.id][b.id];
+      const mk = 1 + dist * (land ? 0.004 : 0.012);
+      let total = 0;
+      for (const g of GOODS) {
+        const ta = target(a, g), tb = target(b, g);
+        let ex = null, im = null, amt = 0;
+        const sa = a[g] - ta * 1.3, db = tb - b[g], sb = b[g] - tb * 1.3, da = ta - a[g];
+        if (sa > 0 && db > 0) { ex = a; im = b; amt = Math.min(sa, db, capm); }
+        else if (sb > 0 && da > 0) { ex = b; im = a; amt = Math.min(sb, da, capm); }
+        if (!ex) continue;
+        amt *= Math.max(0.2, 1 - im.tax.tariff * 1.2);
+        const price = PRICE[g] * mk;
+        if (im.treasury < amt * price) amt = Math.max(0, im.treasury) / price;
+        if (amt < 0.3) continue;
+        const cost = amt * price;
+        ex[g] -= amt; im[g] += amt; ex.treasury += cost; im.treasury += cost * im.tax.tariff - cost;
+        ex.exp += cost; im.imp += cost; total += cost;
+      }
+      if (total > 0) { a.nvol[b.id] = (a.nvol[b.id] || 0) + total; b.nvol[a.id] = (b.nvol[a.id] || 0) + total; addRel(a, b, 0.25); }
+    }
+  }
+  for (const c of W.countries) if (!c.dead) { for (const k in c.nvol) c.vol[k] = (c.vol[k] || 0) * .6 + c.nvol[k] * .4; for (const k in c.vol) if (!(k in c.nvol)) c.vol[k] *= .6; }
+}
+
+/* ───────── Chiến tranh ───────── */
+function borderCities(W, b, a) {
+  const set = new Set(), cell = W.cell;
+  const own = i => cell[i] === SEA ? -1 : W.cities[cell[i]].cid;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x; if (own(i) !== b) continue;
+    for (const j of [x > 0 ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, y > 0 ? i - GW : -1, y < GH - 1 ? i + GW : -1]) if (j >= 0 && own(j) === a) set.add(cell[i]);
+  }
+  return [...set].map(id => W.cities[id]);
+}
+function declareWar(W, a, b) {
+  if (atWar(W, a.id, b.id)) return 'Đã đang có chiến tranh.';
+  if (!W.adj[a.id][b.id]) return 'Chỉ tuyên chiến được với nước có chung biên giới đất liền.';
+  W.wars.push({ a: a.id, b: b.id, start: W.day, score: 0, ta: a.troops, tb: b.troops });
+  delete a.trade[b.id]; delete b.trade[a.id];
+  addRel(a, b, -40); updateWarCount(W);
+  logEv(W, `⚔️ ${a.name} tuyên chiến với ${b.name}!`, a.id, isP(W, a) || isP(W, b));
+  return 'ok';
+}
+function updateWarCount(W) { W.countries.forEach(c => c.nw = 0); for (const w of W.wars) { W.countries[w.a].nw++; W.countries[w.b].nw++; } }
+function endWar(W, w, why) {
+  W.wars.splice(W.wars.indexOf(w), 1); updateWarCount(W);
+  const a = W.countries[w.a], b = W.countries[w.b];
+  addRel(a, b, 15);
+  logEv(W, `🕊️ ${a.name} và ${b.name} ký hòa ước${why ? ' (' + why + ')' : ''}.`, a.id, isP(W, a) || isP(W, b));
+}
+// Giá trị công trình của một thành phố (để tính thiệt hại và tiền sửa chữa)
+const cityValue = t => { let v = 0; for (const k of BKEYS) v += (t.b[k] || 0) * B[k].cost; return v; };
+function repairMonth(W) {
+  for (const c of W.countries) {
+    if (c.dead) continue; let owed = 0, paid = 0, broken = 0;
+    for (const t of (W.byC[c.id] || [])) {
+      if (!(t.dmg > 0)) continue;
+      const want = Math.min(t.dmg, Math.max(40, t.dmg * .4));
+      if (c.treasury >= want) { c.treasury -= want; t.dmg -= want; paid += want; }
+      else { for (const k of BKEYS) t.b[k] = Math.floor((t.b[k] || 0) * .99); broken++; }
+      owed += t.dmg; if (t.dmg < 1) t.dmg = 0;
+    }
+    c.repairOwed = owed;
+    if (paid > 0 && isP(W, c)) logEv(W, `🔧 ${c.name} chi ${Math.round(paid)} sửa chữa công trình hư hỏng vì chiến tranh${owed > 1 ? ', còn nợ ' + Math.round(owed) : ''}${broken ? ` (${broken} thành phố thiếu tiền nên công trình xuống cấp)` : ''}.`, c.id, true);
+  }
+}
+function conquerAll(W, a, b) {
+  logEv(W, `🏴 ${b.name} thua trận quyết định, ${a.name} chiếm trọn đất nước.`, a.id, true);
+  let guard = 80; while (!b.dead && W.byC[b.id].length && guard--) capture(W, a, b, W.byC[b.id].slice().sort((x, y) => y.pop - x.pop)[0]);
+}
+function capture(W, a, b, t) {
+  const old = t.cid; t.cid = a.id; t.pop *= 0.85; t.q = []; t.dmg = (t.dmg || 0) + cityValue(t) * .25;
+  for (const k of BKEYS) t.b[k] = Math.floor(t.b[k] * 0.8);
+  t.b.house = Math.max(1, t.b.house); t.b.farm = Math.max(1, t.b.farm);
+  rebuild(W); W.mapDirty = true;
+  logEv(W, `🏴 ${a.name} chiếm thành phố ${t.name} của ${b.name}.`, a.id, isP(W, a) || isP(W, b));
+  if (b.cap === t.id) { const rest = W.byC[b.id]; if (rest.length) b.cap = rest.sort((x, y) => y.pop - x.pop)[0].id; }
+  if (!W.byC[b.id].length) {
+    for (const p of W.cities) if (p.cid === b.id) { p.cid = a.id; }
+    rebuild(W);
+    b.dead = true; a.treasury += Math.max(0, b.treasury) * .5;
+    for (const w of [...W.wars]) if (w.a === b.id || w.b === b.id) endWar(W, w, 'một bên bị diệt vong');
+    for (const o of W.countries) { delete o.trade[b.id]; }
+    b.trade = {};
+    logEv(W, `💀 ${b.name} bị xóa sổ khỏi bản đồ.`, b.id, isP(W, a) || isP(W, b));
+  }
+}
+function warMonth(W) {
+  for (const w of [...W.wars]) {
+    const a = W.countries[w.a], b = W.countries[w.b];
+    if (a.dead || b.dead) { endWar(W, w); continue; }
+    const pa = power(a, false), pb = power(b, true), ratio = pa / (pa + pb + 1e-9);
+    const la = a.troops * (0.04 + 0.10 * (1 - ratio)) * (0.7 + R(W) * .6), lb = b.troops * (0.04 + 0.10 * ratio) * (0.7 + R(W) * .6);
+    a.troops = Math.max(0, a.troops - la); b.troops = Math.max(0, b.troops - lb);
+    for (const [c, l] of [[a, la], [b, lb]]) { const cs = W.byC[c.id]; const P = c.tot ? c.tot.P : 1; for (const t of cs) t.pop = Math.max(5, t.pop - l * 0.5 * t.pop / P); }
+    w.score += (ratio - 0.5) * 2;
+    for (const [c, o, sh] of [[a, b, 1 - ratio], [b, a, ratio]]) { const bc = new Set(borderCities(W, c.id, o.id).map(t => t.id)); for (const t of (W.byC[c.id] || [])) t.dmg = (t.dmg || 0) + cityValue(t) * (bc.has(t.id) ? .012 + .03 * sh : .002); }
+    if (w.score >= 2) { const bc = borderCities(W, b.id, a.id); if (bc.length) capture(W, a, b, bc.sort((x, y) => x.pop - y.pop)[0]); w.score = 0; }
+    else if (w.score <= -2) { const bc = borderCities(W, a.id, b.id); if (bc.length) capture(W, b, a, bc.sort((x, y) => x.pop - y.pop)[0]); w.score = 0; }
+    if (!W.wars.includes(w)) continue;
+    const months = (W.day - w.start) / 30;
+    const exA = a.troops < w.ta * 0.25, exB = b.troops < w.tb * 0.25;
+    if (exB && !exA && a.troops > w.ta * .4) conquerAll(W, a, b);
+    else if (exA && !exB && b.troops > w.tb * .4) conquerAll(W, b, a);
+    else if (exA || exB || (months > 3 && Math.abs(ratio - .5) < .15 && R(W) < 0.08)) endWar(W, w, exA || exB ? 'hai bên kiệt sức' : '');
+  }
+}
+
+/* ───────── Tháng ───────── */
+const WC_LEAD = 1095;
+// World Cup: các nước đủ điều kiện đấu thầu đăng cai (trả tiền thầu), nước nào điểm cao nhất thắng; thua thì được hoàn tiền.
+const wcOK = c => !!(c.tot && c.tot.St >= 1 && c.tot.Ap >= 1 && c.stat.infra >= 35);
+const wcScore = (c, bid) => bid + c.tot.St * 400 + c.tot.Ap * 300 + c.stat.infra * 40 + Math.min(2000, c.tot.P / 100);
+function wcReq(c) { return [['Có ít nhất 1 sân vận động', (c.tot.St || 0) >= 1], ['Có ít nhất 1 sân bay đón khách', (c.tot.Ap || 0) >= 1], [`Hạ tầng từ 35 (hiện ${Math.round(c.stat.infra)})`, c.stat.infra >= 35]]; }
+function bidWC(W, c, amt) {
+  const ev = W.ev; if (!ev || !ev.open) return 'Chưa đến kỳ đấu thầu (mở từ 3 năm trước giải, đóng 1 năm trước).';
+  if (!wcOK(c)) return 'Chưa đủ điều kiện: cần sân vận động, sân bay và hạ tầng từ 35.';
+  amt = Math.round(amt); if (!(amt >= 100)) return 'Giá thầu tối thiểu là 100.';
+  if (ev.bids[c.id]) { c.treasury += ev.bids[c.id]; delete ev.bids[c.id]; }
+  if (c.treasury < amt) return 'Ngân khố không đủ để đặt cọc giá thầu.';
+  c.treasury -= amt; ev.bids[c.id] = amt; logEv(W, `📨 ${c.name} nộp hồ sơ đấu thầu đăng cai World Cup.`, c.id, isP(W, c)); return 'ok';
+}
+function worldEvents(W) {
+  const ev = W.ev || (W.ev = { next: 2920, host: null, hist: [], told: 0, held: 0 });
+  if (!ev.bids) { ev.bids = {}; ev.open = false; }
+  const alive = W.countries.filter(c => !c.dead), yr = Math.floor(W.day / 365) + 1;
+  if (!ev.told && W.day >= ev.next - WC_LEAD) { ev.told = 1; ev.open = true; logEv(W, `🏆 Mở đấu thầu đăng cai World Cup năm ${Math.floor(ev.next / 365) + 1}. Nước nào có sân vận động, sân bay và hạ tầng từ 35 được nộp giá thầu; giá thầu cao và cơ sở vật chất tốt sẽ thắng.`, -1, true); }
+  if (ev.open) for (const c of alive) {   // máy tự đấu thầu
+    if (isP(W, c) && !c.auto) continue; if (ev.bids[c.id] || !wcOK(c) || R(W) > .3) continue;
+    bidWC(W, c, Math.max(100, c.treasury * (.01 + .05 * c.leader.amb + .03 * R(W))));
+  }
+  if (ev.open && ev.host == null && W.day >= ev.next - 365) {
+    ev.open = false; const ids = Object.keys(ev.bids).map(Number);
+    if (!ids.length) { ev.next += 730; ev.told = 0; logEv(W, '🏆 Không nước nào nộp hồ sơ đủ điều kiện, World Cup hoãn thêm 2 năm.', -1, true); }
+    else {
+      const rank = ids.map(id => ({ id, bid: ev.bids[id], s: wcScore(W.countries[id], ev.bids[id]) })).sort((a, b) => b.s - a.s), win = rank[0];
+      for (const r of rank.slice(1)) W.countries[r.id].treasury += r.bid;   // hoàn tiền nước thua
+      ev.host = win.id; ev.hostBid = win.bid; ev.last = { rank: rank.map(r => ({ id: r.id, bid: r.bid, s: Math.round(r.s) })), host: win.id };
+      ev.bids = {};
+      logEv(W, `🏆 ${W.countries[win.id].name} thắng thầu đăng cai World Cup với giá ${Math.round(win.bid)} (${rank.length} hồ sơ).${rank.length > 1 ? ' Các nước thua được hoàn tiền.' : ''}`, win.id, true);
+    }
+  }
+  if (ev.host != null && W.day >= ev.next) {
+    const h = W.countries[ev.host]; if (h.dead) { ev.host = null; ev.next += 365; return; }
+    const w8 = alive.map(c => Math.max(.1, Math.sqrt(c.tot.P) + c.stat.edu / 4 + (c.id === h.id ? 15 : 0))), tot = w8.reduce((s, x) => s + x, 0);
+    let r = R(W) * tot, win = alive[0]; for (let i = 0; i < alive.length; i++) { r -= w8[i]; if (r <= 0) { win = alive[i]; break; } }
+    const gain = Math.round(400 + Math.min(4000, h.tot.P / 30) + Math.min(10, h.tot.Ap || 0) * 150); h.treasury += gain;
+    h.evBoost = { until: W.day + 365, v: .1 };
+    for (const c of alive) if (c.id !== h.id) addRel(h, c, 4);
+    ev.hist.push({ y: yr, host: h.id, win: win.id, bid: ev.hostBid || 0, gain }); ev.held++; ev.host = null; ev.next += 1460; ev.told = 0;
+    logEv(W, `⚽ World Cup tại ${h.name} khép lại: ${win.name} vô địch. ${h.name} thu ${gain} từ du khách và truyền thông (đã bỏ ${Math.round(ev.hostBid || 0)} tiền thầu) và GDP tăng 10% trong 1 năm, quan hệ với các nước tăng.`, h.id, true);
+  }
+}
+function monthly(W) {
+  worldEvents(W); repairMonth(W);
+  const alive = W.countries.filter(c => !c.dead);
+  for (const c of alive) { armsMonth(W, c); if (!isP(W, c) || c.auto) aiArms(W, c); }
+  for (const c of alive) {
+    c.hist.push({ d: W.day, gdp: c.gdp, pop: c.tot ? c.tot.P : 0, tr: c.troops });
+    if (c.hist.length > 240) c.hist.shift();
+    c.mexp = c.exp; c.mimp = c.imp; c.exp = 0; c.imp = 0; c.maccRev = c.accRev; c.maccSpend = c.accSpend; c.accRev = 0; c.accSpend = 0;
+  }
+  // quan hệ
+  for (let i = 0; i < alive.length; i++) for (let j = i + 1; j < alive.length; j++) {
+    const a = alive[i], b = alive[j]; let d = -(a.rel[b.id] || 0) * 0.03;
+    if (W.adj[a.id] && W.adj[a.id][b.id]) d -= (a.leader.amb + b.leader.amb - 0.7) * 1.2;
+    if (a.trade[b.id]) d += 1.2;
+    if (atWar(W, a.id, b.id)) d -= 6;
+    d += (eff(a, 'relGain') + eff(b, 'relGain')) * 0.3;
+    addRel(a, b, d);
+  }
+  warMonth(W);
+  for (const c of alive) {
+    if (c.dead) continue;
+    // lãnh đạo già đi
+    const age = c.leader.age0 + (W.day - c.leader.since) / 365;
+    if (!isP(W, c) && age > 62 && R(W) < (age - 62) / 25) {
+      const old = c.leader.name;
+      c.leader = { name: pname(W), iq: Math.round(clamp(25 + c.stat.edu * 0.3 + R(W) * 42, 30, 100)), amb: +R(W).toFixed(2), age0: 40 + Math.floor(R(W) * 15), since: W.day };
+      logEv(W, `${c.name}: ${old} rời chức, ${c.leader.name} lên lãnh đạo (trí tuệ ${c.leader.iq}).`, c.id);
+    }
+    for (const k of MKEYS) { const m = c.mins[k]; if (W.day - m.minister.since > 1800 && R(W) < 0.03) { m.minister = { name: pname(W), skill: Math.round(clamp(30 + c.leader.iq * 0.5 + R(W) * 16, 25, 98)), since: W.day }; } }
+    if (!isP(W, c) || c.auto) { aiPolicy(W, c); const off = W.cities.filter(t => t.cid === c.id && !t.on); if (off.length && canFound(W, c) === 'ok' && R(W) < 0.3 + c.leader.iq / 200) foundCity(W, c, off[0]); }
+    if (isP(W, c) && !c.auto) { autoResearch(W, c); makeSuggestions(W, c); }
+    if (c.starve) logEv(W, `${c.name}: nạn đói!`, c.id, isP(W, c));
+  }
+  // AI tuyên chiến
+  for (const a of alive) {
+    if (a.dead || isP(W, a) && false) continue;
+    if (isP(W, a) || a.nw > 0 || a.leader.amb < 0.55) continue;
+    const pa = power(a, false);
+    for (const bid in W.adj[a.id]) {
+      const b = W.countries[+bid]; if (b.dead || atWar(W, a.id, b.id)) continue;
+      const rel = a.rel[b.id] || 0, thr = a.leader.amb > 0.85 ? 0 : -12;
+      const mad = hasStrat(b) ? (hasStrat(a) ? .0 : .15) : 1;
+      if (W.day > 2920 && a.troops > 30 && rel < thr && pa > 1.6 * power(b, true) && R(W) < 0.07 * mad) { declareWar(W, a, b); break; }
+    }
+  }
+  // AI ký thương mại
+  for (const a of alive) {
+    if (a.dead || isP(W, a)) continue;
+    if (partners(a) >= maxPartners(a)) continue;
+    let best = null, bs = 0;
+    for (const b of alive) {
+      if (b.id === a.id || a.trade[b.id] || atWar(W, a.id, b.id) || (a.rel[b.id] || 0) < 5) continue;
+      if (partners(b) >= maxPartners(b)) continue;
+      let sc = 0;
+      for (const g of GOODS) { const ta = target(a, g), tb = target(b, g); sc += Math.abs((a[g] - ta) / Math.max(1, ta) - (b[g] - tb) / Math.max(1, tb)); }
+      sc += (a.rel[b.id] || 0) / 50; if (sc > bs) { bs = sc; best = b; }
+    }
+    if (best && R(W) < 0.5 + a.leader.iq / 200) {
+      if (isP(W, best)) mkSug(W, 'ngoaigiao', best, `${a.name} đề nghị ký hiệp định thương mại với nước ta.`, { t: 'trade', o: a.id });
+      else { a.trade[best.id] = 1; best.trade[a.id] = 1; logEv(W, `Hiệp định thương mại ${a.name} – ${best.name}.`, a.id); }
+    }
+  }
+  // hết hạn góp ý
+  W.sug = W.sug.filter(s => W.day - s.d < 120);
+}
+
+function aiPolicy(W, c) {
+  const iq = c.leader.iq, sk = iq / 100, T = c.tot, st = c.stat; if (!T) return;
+  const up = c.upkeep * 30;
+  if (c.treasury < up * 2 || (c.treasury < up * 6 && c.rev < c.upkeep * 1.2)) c.tax.inc = Math.min(.38, c.tax.inc + .01);
+  else if (st.happy < 45 && c.treasury > up * 6) c.tax.inc = Math.max(.08, c.tax.inc - .01);
+  else if (c.treasury > up * 10 && st.happy > 55) c.tax.inc = Math.max(.12, c.tax.inc - .004);
+  const ct = .30 - .16 * sk; c.tax.corp += clamp(ct - c.tax.corp, -.01, .01);
+  const tt = .25 - .2 * sk; c.tax.tariff += clamp(tt - c.tax.tariff, -.01, .01);
+  const r = c.r;
+  const w = {
+    nong: 0.6 + clamp((1.15 - r.food) * 3, 0, 2), congthuong: 0.7 + clamp((1.15 - r.goods) * 2, 0, 1.5),
+    giaoduc: 0.5 + (60 - st.edu) / 40, yte: 0.5 + (60 - st.health) / 40,
+    xaydung: 0.6 + (50 - st.infra) / 50, quocphong: 0.2 + c.leader.amb * 0.8 + (W.adj[c.id] && Object.keys(W.adj[c.id]).some(o => power(W.countries[+o], false) > power(c, false) * 1.3) ? .5 : 0),
+    khoahoc: 0.5 + sk * 0.7, ngoaigiao: 0.2 + (partners(c) < maxPartners(c) ? 0.3 : 0),
+  };
+  let sum = 0; for (const k of MKEYS) { w[k] = Math.max(.1, w[k] + (1 - sk) * R(W) * 0.8); sum += w[k]; }
+  const S = 0.55 + 0.2 * sk;
+  for (const k of MKEYS) { const m = c.mins[k]; m.budget += (w[k] / sum * S - m.budget) * 0.3; }
+  if (R(W) < 0.15) for (const k of MKEYS) { const m = c.mins[k]; m.mission = R(W) < sk ? bestMission(c, k) : Math.floor(R(W) * 3); }
+  calcFx(c);
+  if (!c.tech.cur) {
+    const av = TECHS.filter(t => !c.tech.have[t.id] && t.req.every(q => c.tech.have[q]));
+    if (av.length) { let bt = null, bs = -1e9; for (const t of av) { const s = -t.cost / 400 + R(W) * (2.5 - 2 * sk) + (t.br === 'Nông nghiệp' && r.food < 1.1 ? 1.5 : 0) + (t.br === 'Quân sự' ? c.leader.amb * 1.2 : 0); if (s > bs) { bs = s; bt = t; } } c.tech.cur = bt.id; }
+  }
+}
+function bestMission(c, k) {
+  const r = c.r || { food: 1, goods: 1 };
+  switch (k) {
+    case 'nong': return r.food < 1.05 ? 0 : (r.food > 1.5 ? 1 : 2);
+    case 'congthuong': return r.goods < 1 ? 0 : 1;
+    case 'giaoduc': return c.stat.edu < 50 ? 0 : 1;
+    case 'yte': return c.stat.health < 55 ? 0 : 1;
+    case 'xaydung': return 0;
+    case 'quocphong': return c.nw ? 1 : 0;
+    case 'khoahoc': return 0;
+    case 'ngoaigiao': return c.leader.amb > 0.6 ? 2 : 1;
+  }
+  return 0;
+}
+
+/* ───────── Góp ý của các bộ cho người chơi ───────── */
+function mkSug(W, min, c, text, act) {
+  const who = min === 'vp' ? `Phó Tổng thống — ${vpOf(c).name}` : MINS[min] ? `${MINS[min].n} — ${c.mins[min].minister.name}` : 'Cố vấn kinh tế';
+  const key = min + JSON.stringify(act), ex = W.sug.find(s => s.key === key);
+  if (ex) { ex.text = text; return; }
+  W.sug.push({ id: ++W.sid, d: W.day, min, who, text, act, key });
+  if (W.sug.length > 12) W.sug.shift();
+}
+function makeSuggestions(W, c) {
+  const r = c.r, st = c.stat, T = c.tot; if (!r) return;
+  const pct = x => Math.round(x * 100) + '%';
+  const offc = W.cities.filter(t => t.cid === c.id && !t.on)[0];
+  if (offc && canFound(W, c) === 'ok') mkSug(W, 'xaydung', c, `Dân số đã đủ đông. Đề xuất lập thành phố mới ${offc.name} (150 ngân khố, chia 10% dân thành phố lớn nhất sang).`, { t: 'found', id: offc.id });
+  if (r.food < 1) mkSug(W, 'nong', c, `Sản lượng lương thực chỉ đáp ứng ${pct(r.food)} nhu cầu. Đề xuất tăng ngân sách thêm 3% và chuyển nhiệm vụ sang "Tự cung lương thực".`, { t: 'multi', a: [{ t: 'budget', m: 'nong', d: .03 }, { t: 'mission', m: 'nong', i: 0 }] });
+  if (r.goods < 1) mkSug(W, 'congthuong', c, `Năng lực nhà máy chỉ đạt ${pct(r.goods)} nhu cầu hàng hóa. Đề xuất đặt nhiệm vụ "Công nghiệp hóa" và ưu tiên cao.`, { t: 'multi', a: [{ t: 'mission', m: 'congthuong', i: 0 }, { t: 'prio', m: 'congthuong', v: 2 }] });
+  if (st.edu < 45) mkSug(W, 'giaoduc', c, `Dân trí đang ở mức ${Math.round(st.edu)}/100. Đề xuất tăng ngân sách giáo dục thêm 3%.`, { t: 'budget', m: 'giaoduc', d: .03 });
+  if (st.health < 45) mkSug(W, 'yte', c, `Sức khỏe cộng đồng chỉ ${Math.round(st.health)}/100. Đề xuất tăng ngân sách y tế thêm 3% và nhiệm vụ "Y tế dự phòng".`, { t: 'multi', a: [{ t: 'budget', m: 'yte', d: .03 }, { t: 'mission', m: 'yte', i: 0 }] });
+  if (st.infra < 25) mkSug(W, 'xaydung', c, `Hạ tầng giao thông chỉ ${Math.round(st.infra)}/100, giới hạn xuất nhập khẩu. Đề xuất tăng ngân sách thêm 3% và nhiệm vụ "Mạng lưới đường".`, { t: 'multi', a: [{ t: 'budget', m: 'xaydung', d: .03 }, { t: 'mission', m: 'xaydung', i: 0 }] });
+  if (st.happy < 40) mkSug(W, 'cv', c, `Mức hài lòng của dân chỉ ${Math.round(st.happy)}/100. Đề xuất giảm thuế thu nhập 3 điểm phần trăm.`, { t: 'tax', k: 'inc', d: -.03 });
+  if (T && c.treasury < c.upkeep * 60) mkSug(W, 'cv', c, `Ngân khố chỉ đủ chi trả khoảng ${Math.max(0, Math.round(c.treasury / Math.max(1, c.upkeep)))} ngày. Đề xuất tăng thuế doanh nghiệp 2 điểm.`, { t: 'tax', k: 'corp', d: .02 });
+  let strongest = null;
+  for (const o in W.adj[c.id]) { const n = W.countries[+o]; if (!n.dead && (!strongest || power(n, false) > power(strongest, false))) strongest = n; }
+  if (strongest && power(strongest, false) > power(c, false) * 1.3) mkSug(W, 'quocphong', c, `Láng giềng ${strongest.name} có lực lượng mạnh hơn ta ${pct(power(strongest, false) / power(c, false) - 1)}. Đề xuất tăng ngân sách quốc phòng thêm 3%.`, { t: 'budget', m: 'quocphong', d: .03 });
+}
+function autoResearch(W, c) { // Bộ Khoa học tự chọn hướng rẻ nhất khi người chơi chưa chỉ định
+  if (c.tech.cur) return;
+  const av = TECHS.filter(t => !c.tech.have[t.id] && t.req.every(q => c.tech.have[q])).sort((a, b) => a.cost - b.cost)[0];
+  if (av) { c.tech.cur = av.id; logEv(W, `Bộ Khoa học tự chọn nghiên cứu "${av.n}" (bạn có thể đổi trong tab Khoa học).`, c.id, false); }
+}
+
+/* ───────── Lập thành phố mới ───────── */
+function canFound(W, c) {
+  const cs = W.byC[c.id]; if (!cs.length) return 'Không còn thành phố.';
+  const big = cs.reduce((m, t) => t.pop > m.pop ? t : m, cs[0]);
+  if (big.pop < 150) return 'Cần một thành phố có từ 150 dân trở lên để chia dân lập thành phố mới.';
+  if (c.treasury < 150) return 'Ngân khố cần 150.';
+  return 'ok';
+}
+function foundCity(W, c, t) {
+  if (t.cid !== c.id || t.on) return 'Không lập được ở đây.';
+  const r = canFound(W, c); if (r !== 'ok') return r;
+  const cs = W.byC[c.id], big = cs.reduce((m, x) => x.pop > m.pop ? x : m, cs[0]);
+  const mv = Math.max(10, Math.round(big.pop * 0.1)); big.pop -= mv;
+  c.treasury -= 150; t.on = true; t.pop = mv; t.wealth = 100; t.b.house = 1; t.b.farm = 1;
+  rebuild(W); W.mapDirty = true;
+  logEv(W, `🏙️ ${c.name} lập thành phố mới: ${t.name}.`, c.id, isP(W, c));
+  return 'ok';
+}
+
+/* ───────── Hành động của người chơi ───────── */
+// Chọn nơi xây hợp lý và nêu lý do
+function siteFor(W, c, ty) {
+  const cs = (W.byC[c.id] || []).slice().sort((x, y) => y.pop - x.pop), sc = t => t.pop / (1 + (t.b[ty] || 0) + qn(t, ty)) + (ty === 'airport' && t.id === c.cap ? -t.pop * .3 : 0);
+  const city = cs.slice().sort((x, y) => sc(y) - sc(x))[0] || cs[0];
+  const why = { stadium: 'đông dân nhất nên có nhiều khán giả và đường vào rộng', airport: 'nơi đông dân, nên tách khỏi thủ đô để thông thoáng và nối nhiều vùng', infra: 'nơi buôn bán sầm uất', house: 'nơi dân cư đang chật' }[ty] || 'nơi cần nhất';
+  return { city, why };
+}
+function applyAct(W, c, a) {
+  URG = true; try { return applyAct0(W, c, a); } finally { URG = false; }
+}
+function applyAct0(W, c, a) {
+  if (a.t === 'multi') return a.a.forEach(x => applyAct(W, c, x));
+  if (a.t === 'budget') setBudget(c, a.m, c.mins[a.m].budget + a.d);
+  else if (a.t === 'mission') { c.mins[a.m].mission = a.i; calcFx(c); }
+  else if (a.t === 'prio') c.mins[a.m].prio = a.v;
+  else if (a.t === 'tax') c.tax[a.k] = clamp(c.tax[a.k] + a.d, 0, .5);
+  else if (a.t === 'tech') c.tech.cur = a.id;
+  else if (a.t === 'trade') signTrade(W, c, W.countries[a.o]);
+  else if (a.t === 'found') foundCity(W, c, W.cities[a.id]);
+  else if (a.t === 'orderb') { const t = (a.cid != null && W.cities[a.cid] && W.cities[a.cid].cid === c.id) ? W.cities[a.cid] : siteFor(W, c, a.ty).city; if (t) orderBuild(W, c, t, a.ty); }
+  else if (a.t === 'rd') startRD(W, c, a.id, a.d);
+  else if (a.t === 'wcbid') bidWC(W, c, a.amt);
+  else if (a.t === 'retry') decree(W, c, a.min, a.text, true);
+}
+function setBudget(c, k, v) {
+  v = clamp(v, 0, .35); c.mins[k].budget = v;
+  let s = 0; for (const x of MKEYS) s += c.mins[x].budget;
+  if (s > 0.95) { const f = (0.95 - v) / (s - v); for (const x of MKEYS) if (x !== k) c.mins[x].budget *= f; }
+}
+function doAdvice(W, c, i) {
+  const L = vpAdvise(W, c, 'preview'), x = L[i]; if (!x) return 'Việc này không còn nữa.';
+  applyAct(W, c, x.act); (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: '💡 Giao việc: ' + x.text.split('. Đề xuất')[0], reply: 'Quân sư ' + vpOf(c).name + ': Tuân lệnh chủ công. Việc này là hỏa tốc, thần cho làm gấp, công trình xong nhanh gấp đôi.', ok: true }); if (c.mail.length > 30) c.mail.shift(); return 'ok';
+}
+function answerSug(W, id, yes) {
+  const i = W.sug.findIndex(s => s.id === id); if (i < 0) return;
+  const s = W.sug[i]; W.sug.splice(i, 1);
+  if (yes) applyAct(W, W.countries[W.player], s.act);
+}
+// Bản đọc trước hiệp định thương mại: cần gì, được gì, mất gì
+function tradeBrief(W, a, b) {
+  const need = [], gain = [], loss = [], ok = (t, y) => need.push({ t, ok: y });
+  const war = atWar(W, a.id, b.id), pa = partners(a), pb = partners(b), ma = maxPartners(a), mb = maxPartners(b), rel = Math.round(a.rel[b.id] || 0);
+  ok(`Hai nước không có chiến tranh${war ? ' (đang có chiến tranh!)' : ''}`, !war);
+  ok(`Quan hệ với ${b.name} từ 0 trở lên (hiện ${rel})`, (a.rel[b.id] || 0) >= 0);
+  ok(`${a.name} còn chỗ đối tác (${pa}/${ma})${pa >= ma ? ' — nâng hạ tầng để mở thêm' : ''}`, pa < ma);
+  ok(`${b.name} còn chỗ đối tác (${pb}/${mb})`, pb < mb);
+  const capm = Math.min(a.stat.infra, b.stat.infra) / 100 * 60 * (1 + eff(a, 'trade') + eff(b, 'trade')) + 6;
+  const ca = W.cities[a.cap], cb = W.cities[b.cap], dist = Math.hypot(ca.x - cb.x, ca.y - cb.y), land = !!W.adj[a.id][b.id], mk = 1 + dist * (land ? 0.004 : 0.012);
+  let sell = 0, buy = 0;
+  for (const g of GOODS) {
+    const ta = target(a, g), tb = target(b, g), sa = a[g] - ta * 1.3, db = tb - b[g], sb = b[g] - tb * 1.3, da = ta - a[g];
+    if (sa > 0 && db > 0) { const amt = Math.min(sa, db, capm) * Math.max(.2, 1 - b.tax.tariff * 1.2), v = amt * PRICE[g] * mk; sell += v; gain.push(`Bán ${GNAME[g].toLowerCase()} cho ${b.name}: khoảng ${Math.round(amt)} đơn vị mỗi tuần, thu khoảng ${Math.round(v)} vào ngân khố.`); }
+    else if (sb > 0 && da > 0) { const amt = Math.min(sb, da, capm) * Math.max(.2, 1 - a.tax.tariff * 1.2), v = amt * PRICE[g] * mk; buy += v; gain.push(`Mua ${GNAME[g].toLowerCase()} từ ${b.name}: khoảng ${Math.round(amt)} đơn vị mỗi tuần, lấp chỗ thiếu của ta (tốn khoảng ${Math.round(v)}, thuế nhập về lại ${Math.round(v * a.tax.tariff)}).`); }
+  }
+  if (!gain.length) gain.push('Hiện hai nước chưa có mặt hàng nào bù cho nhau, nên mới đầu gần như chưa buôn bán được. Hiệp định vẫn mở đường khi sản xuất thay đổi.');
+  gain.push(`Quan hệ với ${b.name} +3 ngay, rồi tăng dần mỗi tuần có buôn bán (+0,25).`);
+  gain.push(`Công suất tuyến buôn tối đa khoảng ${Math.round(capm)} đơn vị mỗi mặt hàng mỗi tuần, tính theo hạ tầng thấp hơn trong hai nước.`);
+  loss.push(`Chiếm 1 trong ${ma} chỗ đối tác của ta; hết chỗ thì không ký thêm được nước khác.`);
+  loss.push(`Phí vận chuyển đội giá hàng khoảng ${Math.round((mk - 1) * 100)}% (${land ? 'đường bộ liền kề' : 'đường biển, đắt hơn'}).`);
+  if (buy > 0) loss.push(`Ta phải chi tiền mua hàng nhập, nhưng thuế nhập khẩu ${Math.round(a.tax.tariff * 100)}% thu lại một phần.`);
+  loss.push(`Nếu sau này hủy hiệp định, quan hệ với ${b.name} giảm 5. Khi hai nước đánh nhau hiệp định tự hủy.`);
+  if (power(b, false) > power(a, true) * 1.5) loss.push(`${b.name} mạnh hơn ta nhiều, ta dễ lệ thuộc vào họ nếu họ đổi ý.`);
+  return { need, gain, loss, can: need.every(x => x.ok) };
+}
+// Tình báo: nước khác chỉ lộ thành phố; quân sự và tiềm lực kinh tế phải có tình báo (hoặc đang đánh nhau / có buôn bán)
+const SPY_COST = 150;
+const intelOk = (W, a, o) => !!(W.god || a.id === o.id || (a.intel && a.intel[o.id] > W.day) || atWar(W, a.id, o.id));
+const ecoOk = (W, a, o) => intelOk(W, a, o) || !!a.trade[o.id];
+function vagueMil(W, a, o) {
+  const noise = .85 + .3 * ((Math.sin(o.id * 12.9898 + Math.floor(W.day / 365) * 78.233) * 43758.5453) % 1 + 1) % 1, r = power(o, false) / Math.max(1, power(a, false)) * noise;
+  return r < .5 ? 'có vẻ yếu hơn ta nhiều' : r < .9 ? 'có vẻ yếu hơn ta' : r < 1.2 ? 'có vẻ ngang ta' : r < 2 ? 'có vẻ mạnh hơn ta' : 'có vẻ mạnh hơn ta rất nhiều';
+}
+function spy(W, a, o) {
+  if (a.dead || o.dead) return 'Quốc gia đã diệt vong.';
+  if (a.intel && a.intel[o.id] > W.day) return `Đã có tình báo về ${o.name} đến năm ${Math.floor(a.intel[o.id] / 365) + 1}.`;
+  if (a.treasury < SPY_COST) return `Cần ${SPY_COST} ngân khố để cử tình báo.`;
+  a.treasury -= SPY_COST;
+  if (R(W) < .12 + o.leader.iq / 700) { addRel(a, o, -12); logEv(W, `🕵️ Mạng lưới tình báo của ${a.name} bị ${o.name} phát hiện, quan hệ xấu đi.`, a.id, isP(W, a) || isP(W, o)); return `Điệp viên bị bắt ở ${o.name}, mất ${SPY_COST} và quan hệ giảm 12.`; }
+  (a.intel = a.intel || {})[o.id] = W.day + 365; logEv(W, `🕵️ ${a.name} nắm được tình hình quân sự và kinh tế của ${o.name} trong 1 năm.`, a.id, isP(W, a));
+  return 'ok';
+}
+function signTrade(W, a, b) {
+  if (a.dead || b.dead) return 'Quốc gia đã diệt vong.';
+  if (a.trade[b.id]) return 'Đã có hiệp định.';
+  if (atWar(W, a.id, b.id)) return 'Đang có chiến tranh.';
+  if (partners(a) >= maxPartners(a)) return `Chúng ta đã đạt giới hạn ${maxPartners(a)} đối tác (nâng hạ tầng để mở thêm).`;
+  if (partners(b) >= maxPartners(b)) return `${b.name} đã đạt giới hạn đối tác.`;
+  if ((a.rel[b.id] || 0) < 0) return `${b.name} từ chối: quan hệ chưa đủ tốt (cần ≥ 0).`;
+  a.trade[b.id] = 1; b.trade[a.id] = 1; addRel(a, b, 3);
+  logEv(W, `Hiệp định thương mại ${a.name} – ${b.name}.`, a.id, isP(W, a) || isP(W, b));
+  return 'ok';
+}
+function cancelTrade(W, a, b) { delete a.trade[b.id]; delete b.trade[a.id]; addRel(a, b, -5); }
+function proposePeace(W, a, b) {
+  const w = W.wars.find(w => (w.a === a.id && w.b === b.id) || (w.a === b.id && w.b === a.id));
+  if (!w) return 'Không có chiến tranh.';
+  const months = (W.day - w.start) / 30, weak = b.troops < (b.id === w.a ? w.ta : w.tb) * 0.5;
+  if (weak || months >= 3 || R(W) < 0.3) { endWar(W, w, 'đàm phán'); return 'ok'; }
+  return `${b.name} từ chối hòa đàm lúc này.`;
+}
+function gift(W, a, b) { if (a.treasury < 100) return 'Ngân khố không đủ 100.'; a.treasury -= 100; b.treasury += 100; addRel(a, b, 10); return 'ok'; }
+function orderBuild(W, c, t, ty) {
+  if (t.cid !== c.id) return 'Không phải thành phố của bạn.';
+  let pq = 0; for (const q of t.q) if (q.pub) pq++;
+  if (pq >= (URG ? 6 : 3)) return 'Thành phố đang có quá nhiều công trình nhà nước.';
+  const cost = Math.round(bcost(t, ty));
+  if (c.treasury < cost) return `Ngân khố không đủ ${cost}.`;
+  c.treasury -= cost; startBuild(W, c, t, ty, true); return 'ok';
+}
+function orderBuildNow(W, c, t, ty) { URG = true; try { return orderBuild(W, c, t, ty); } finally { URG = false; } }
+function setResearch(c, id) { if (TECH[id] && !c.tech.have[id] && TECH[id].req.every(q => c.tech.have[q])) { c.tech.cur = id; return 'ok'; } return 'Chưa đủ điều kiện.'; }
+
+/* ───────── Vũ khí: công thức trừu tượng kiểu game, không phải kỹ thuật thật ───────── */
+// cost: g = hàng hóa, m = nguyên liệu, s = vật liệu đặc biệt, t = ngân khố, cho mỗi đơn vị (lô) chế tạo
+const WEAPONS = [
+  { id: 'w1', n: 'Nỏ liên châu',     ico: '🏹', tier: 1, tech: null,  rd: 80,    days: 40,  cost: { g: 2,  m: 1,  s: 0,  t: 10 },   pow: 1,  strat: null },
+  { id: 'w2', n: 'Súng hỏa mai',     ico: '🔫', tier: 2, tech: 'qs2', rd: 300,   days: 70,  cost: { g: 3,  m: 2,  s: 0,  t: 25 },   pow: 2.5, strat: null },
+  { id: 'w3', n: 'Pháo binh',        ico: '💣', tier: 3, tech: 'vk1', rd: 800,   days: 100, cost: { g: 5,  m: 4,  s: 0,  t: 60 },   pow: 6,  strat: { dmg: .04, rad: .08, stab: 3 } },
+  { id: 'w4', n: 'Xe tăng',          ico: '🛡️', tier: 3, tech: 'qs3', rd: 1500,  days: 120, cost: { g: 8,  m: 6,  s: 0,  t: 120 },  pow: 12, strat: null },
+  { id: 'w5', n: 'Máy bay ném bom',  ico: '✈️', tier: 4, tech: 'vk2', rd: 2500,  days: 150, cost: { g: 10, m: 6,  s: 1,  t: 150 },  pow: 10, strat: { dmg: .09, rad: .20, stab: 6 } },
+  { id: 'w6', n: 'Tên lửa tầm xa',   ico: '🚀', tier: 5, tech: 'vk3', rd: 6000,  days: 220, cost: { g: 14, m: 8,  s: 3,  t: 350 },  pow: 6,  strat: { dmg: .16, rad: .35, stab: 10 } },
+  { id: 'w7', n: 'Bom nguyên tử',    ico: '☢️', tier: 6, tech: 'vk4', rd: 15000, days: 360, cost: { g: 20, m: 12, s: 15, t: 900 },  pow: 0,  strat: { dmg: .38, rad: .65, stab: 30 }, nuke: true, needMt: 1 },
+  { id: 'w8', n: 'Bom nhiệt hạch',   ico: '🌋', tier: 7, tech: 'vk5', rd: 40000, days: 540, cost: { g: 30, m: 20, s: 60, t: 2500 }, pow: 0,  strat: { dmg: .72, rad: .92, stab: 50 }, nuke: true, needMt: 2 },
+  { id: 'w9', n: 'Lá chắn đánh chặn', ico: '📡', tier: 5, tech: 'vk3', rd: 5000,  days: 200, cost: { g: 10, m: 6,  s: 4,  t: 300 },  pow: 0,  strat: null, shield: true },
+];
+const WP = {}; WEAPONS.forEach(w => WP[w.id] = w);
+// hướng thiết kế: đánh đổi giữa sức phá, độ lan, độ chính xác và giá
+const DESIGNS = {
+  pow:  { n: 'Sức phá tối đa', dmg: 1.30, rad: 1.25, acc: .80, cost: 1.25, d: 'Phá hủy lớn, lan rộng, kém chính xác, đắt.' },
+  acc:  { n: 'Chính xác',      dmg: .85,  rad: .70,  acc: 1.00, cost: 1.20, d: 'Ít lan, trúng mục tiêu, ít bị đánh chặn.' },
+  mass: { n: 'Rẻ, số lượng',   dmg: .70,  rad: .90,  acc: .85,  cost: .60,  d: 'Yếu hơn nhưng làm được nhiều.' },
+};
+const A = c => { if (!c.arms) c.arms = { have: {}, prog: null, stock: {}, prod: null, pacc: 0, test: {}, last: null, pub: 0, hits: 0, made: 0 }; if (c.spec == null) c.spec = 0; return c.arms; };
+const wOK = (c, w) => !w.tech || !!c.tech.have[w.tech];
+const wRel = (c, id) => { const t = A(c).test[id]; return t ? t.rel : 0.5; };
+const hasStrat = c => !c.dead && WEAPONS.some(w => w.strat && w.nuke && (A(c).stock[w.id] || 0) > 0);
+const armsPow = c => { const a = A(c); let p = 0; for (const w of WEAPONS) if (w.pow && a.stock[w.id]) p += w.pow * a.stock[w.id] * (0.5 + 0.5 * wRel(c, w.id)) * (a.have[w.id] === 'mass' ? .8 : 1); return p * 0.5; };
+const unitCost = (c, w) => { const d = DESIGNS[A(c).have[w.id] || 'mass'], m = d.cost; return { g: w.cost.g * m, m: w.cost.m * m, s: w.cost.s * m, t: w.cost.t * m }; };
+
+// Biên chế các chủng binh: bộ binh/kỵ binh từ quân số, còn lại từ kho vũ khí
+function army(c) {
+  const a = A(c), s = a.stock, tr = Math.round(c.troops), cav = c.tech.have.qs1 && tr >= 40 ? Math.floor(tr * .15) : 0;
+  return { inf: Math.max(0, tr - cav), cav, art: s.w3 || 0, tank: s.w4 || 0, air: s.w5 || 0, msl: (s.w6 || 0) + (s.w7 || 0) + (s.w8 || 0) };
+}
+const MAXDRAFT = c => (c.tot ? c.tot.P * 0.03 + c.tot.Ba * 15 : 0);
+function setDraft(c, v) { c.draft = clamp(v, 0, 1); return 'ok'; }
+function startRD(W, c, id, design) {
+  const w = WP[id], a = A(c); if (!w || !DESIGNS[design]) return 'Không hợp lệ.';
+  if (a.have[id]) return 'Đã có.'; if (a.prog) return 'Đang nghiên cứu một vũ khí khác.';
+  if (!wOK(c, w)) return `Cần công nghệ "${TECH[w.tech].n}" trước.`;
+  if (!c.tot || c.tot.L < 1) return 'Cần ít nhất 1 viện nghiên cứu.';
+  if (w.needMt && c.tot.Mt < 1) return 'Cần cơ sở vật liệu đặc biệt.';
+  const rd = Math.round(w.rd * (design === 'mass' ? .8 : 1.1)); if (c.treasury < rd) return `Ngân khố không đủ ${rd}.`;
+  c.treasury -= rd; a.prog = { id, design, left: w.days, total: w.days };
+  logEv(W, `${c.name} bắt đầu nghiên cứu ${w.n}.`, c.id, isP(W, c)); return 'ok';
+}
+function orderProd(W, c, id, n) {
+  const w = WP[id], a = A(c); n = Math.max(1, Math.floor(n));
+  if (!w || !a.have[id]) return 'Chưa nghiên cứu xong.'; if (!c.tot || c.tot.Ars < 1) return 'Cần xưởng vũ khí.';
+  if (w.needMt && c.tot.Mt < w.needMt) return `Cần ${w.needMt} cơ sở vật liệu đặc biệt.`;
+  if (a.prod && a.prod.left > 0 && a.prod.id !== id) return 'Dây chuyền đang làm vũ khí khác.';
+  a.prod = { id, left: (a.prod && a.prod.id === id ? a.prod.left : 0) + n }; return 'ok';
+}
+function testWeapon(W, c, id) {
+  const w = WP[id], a = A(c); if (!w || !a.have[id]) return 'Chưa nghiên cứu xong.'; if (!c.tot || c.tot.Rg < 1) return 'Cần bãi thử.';
+  const u = unitCost(c, w);
+  if (c.goods < u.g || c.mats < u.m || c.spec < u.s || c.treasury < u.t) return 'Không đủ vật tư cho một mẫu thử.';
+  c.goods -= u.g; c.mats -= u.m; c.spec -= u.s; c.treasury -= u.t;
+  const d = DESIGNS[a.have[id]], old = a.test[id] || { n: 0, rel: 0.5 }, nz = () => .85 + .3 * R(W);
+  const t = { n: old.n + 1, rel: Math.min(.98, old.rel + .13) };
+  if (w.strat) { t.dmg = +(w.strat.dmg * d.dmg * nz()).toFixed(3); t.rad = +(w.strat.rad * d.rad * nz()).toFixed(3); }
+  if (w.pow) t.pow = +(w.pow * nz()).toFixed(2);
+  if (w.shield) t.ic = +(.12 * d.acc * nz()).toFixed(3);
+  a.test[id] = t; a.last = { id, day: W.day, dmg: t.dmg || 0, rad: t.rad || 0, n: t.n };
+  a.pub = Math.max(a.pub, w.tier);
+  if (w.nuke) { for (const o of W.countries) if (!o.dead && o.id !== c.id) addRel(c, o, -4); logEv(W, `☢️ ${c.name} thử nghiệm ${w.n}!`, c.id, true); }
+  else if (w.tier >= 3) logEv(W, `${c.name} thử nghiệm ${w.n}.`, c.id, false);
+  return 'ok';
+}
+function interceptP(c) { const a = A(c), w = WP.w9; return Math.min(.8, (a.stock.w9 || 0) * (a.test.w9 ? a.test.w9.ic : .1) * wRel(c, 'w9')); }
+function strike(W, a, b, id, cityId) {
+  const w = WP[id], A1 = A(a); if (!w || !w.strat) return 'Không phải vũ khí chiến lược.';
+  if (!atWar(W, a.id, b.id)) return 'Chỉ tấn công khi đang có chiến tranh.';
+  if (!(A1.stock[id] > 0)) return 'Hết vũ khí.';
+  const t = W.cities[cityId]; if (!t || t.cid !== b.id || !t.on) return 'Mục tiêu không hợp lệ.';
+  A1.stock[id]--; const d = DESIGNS[A1.have[id]], rel = wRel(a, id), ic = interceptP(b) * (2 - d.acc);
+  A1.pub = Math.max(A1.pub, w.tier);
+  if (w.nuke) { for (const o of W.countries) if (!o.dead && o.id !== a.id) addRel(a, o, -12); }
+  const hit = R(W) < rel * (.55 + .45 * d.acc) * (1 - ic);
+  if (!hit) { logEv(W, `${a.name} phóng ${w.n} vào ${t.name} nhưng bị ${R(W) < .5 ? 'đánh chặn' : 'trượt'}.`, a.id, isP(W, a) || isP(W, b)); return 'Tấn công thất bại.'; }
+  const dmg = w.strat.dmg * d.dmg * (.85 + .3 * R(W)), rad = Math.min(.97, w.strat.rad * d.rad * (.85 + .3 * R(W)));
+  const killed = t.pop * Math.min(.95, dmg); t.pop = Math.max(2, t.pop - killed);
+  let lost = 0; for (const k of BKEYS) { const n0 = t.b[k] || 0, n1 = Math.floor(n0 * (1 - rad)); lost += n0 - n1; t.b[k] = n1; }
+  if (rad > .5) t.q = []; t.wealth *= (1 - rad * .8);
+  b.stat.stab = Math.max(0, b.stat.stab - w.strat.stab); b.stat.happy = Math.max(0, b.stat.happy - w.strat.stab * .8);
+  for (const wr of W.wars) if ((wr.a === a.id && wr.b === b.id) || (wr.a === b.id && wr.b === a.id)) wr.score += (wr.a === a.id ? 1 : -1) * dmg * 4;
+  A1.hits++;
+  logEv(W, `${w.ico} ${a.name} dùng ${w.n} tấn công ${t.name} (${b.name}): chết ${fmt0(killed)} dân, mất ${lost} công trình.`, a.id, true);
+  return 'ok';
+}
+const fmt0 = n => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : Math.round(n);
+
+function armsDay(W, c) {
+  const T = c.tot, a = A(c); if (!T) return;
+  if (T.Mt > 0) { const mk = T.Mt * 0.4, nm = mk * 0.5; if (c.mats >= nm) { c.mats -= nm; c.spec += mk; } }
+  if (a.prog) {
+    a.prog.left -= (1 + 0.12 * Math.max(0, T.L - 1)) * (0.5 + c.leader.iq / 120);
+    if (a.prog.left <= 0) { a.have[a.prog.id] = a.prog.design; logEv(W, `${c.name} hoàn tất nghiên cứu ${WP[a.prog.id].n}.`, c.id, isP(W, c)); a.pub = Math.max(a.pub, 0); a.prog = null; }
+  }
+  const pr = a.prod;
+  if (pr && pr.left > 0 && T.Ars > 0) {
+    const w = WP[pr.id]; a.pacc += T.Ars * 0.15 * (1 + eff(c, 'factory'));
+    while (a.pacc >= 1 && pr.left > 0) {
+      const u = unitCost(c, w);
+      if (c.goods < u.g || c.mats < u.m || c.spec < u.s || c.treasury < u.t || (w.needMt && T.Mt < w.needMt)) { a.pacc = Math.min(a.pacc, 1); break; }
+      c.goods -= u.g; c.mats -= u.m; c.spec -= u.s; c.treasury -= u.t; a.stock[pr.id] = (a.stock[pr.id] || 0) + 1; a.made++; pr.left--; a.pacc--;
+    }
+    if (pr.left <= 0) a.prod = null;
+  }
+}
+function armsMonth(W, c) {
+  const T = c.tot, a = A(c); if (!T) return;
+  let up = (T.Ars + T.Rg + T.Mt) * 2; for (const w of WEAPONS) up += (a.stock[w.id] || 0) * w.tier * 0.08;
+  c.treasury -= up;
+  // dùng vũ khí chiến lược khi đang có chiến tranh (máy điều khiển)
+  if (isP(W, c) && !c.auto) return;
+  for (const wr of W.wars) {
+    if (wr.a !== c.id && wr.b !== c.id) continue; const e = W.countries[wr.a === c.id ? wr.b : wr.a]; if (e.dead) continue;
+    const opts = WEAPONS.filter(w => w.strat && (a.stock[w.id] || 0) > 0).sort((x, y) => y.strat.dmg - x.strat.dmg); if (!opts.length) continue;
+    if (R(W) > .3 + c.leader.amb * .5) continue;
+    const tg = (W.byC[e.id] || []).slice().sort((x, y) => y.pop - x.pop)[0]; if (!tg) continue;
+    const pick = opts[0].nuke && e.arms && !hasStrat(e) ? opts[0] : (opts.find(o => !o.nuke) || opts[0]);
+    strike(W, c, e, pick.id, tg.id);
+  }
+}
+function aiArms(W, c) {
+  const T = c.tot, a = A(c), iq = c.leader.iq / 100, amb = c.leader.amb; if (!T || T.P < 300) return;
+  let threat = 0; for (const bid in W.adj[c.id]) { const o = W.countries[+bid]; if (!o.dead) threat = Math.max(threat, A(o).pub + (hasStrat(o) ? 2 : 0)); }
+  const intent = amb * .55 + iq * .2 + Math.min(.4, threat * .06);
+  const big = W.byC[c.id].slice().sort((x, y) => y.pop - x.pop)[0];
+  // nghiên cứu
+  if (!a.prog && T.L >= 1 && R(W) < .2 + intent * .5) {
+    const c2 = WEAPONS.filter(w => !a.have[w.id] && wOK(c, w) && (!w.needMt || T.Mt >= w.needMt)).sort((x, y) => x.tier - y.tier)[0];
+    if (c2 && c.treasury > c2.rd * 3) startRD(W, c, c2.id, amb > .6 ? 'pow' : iq > .7 ? 'acc' : 'mass');
+  }
+  const want = WEAPONS.some(w => a.have[w.id] && w.tier >= 2) || !!a.prog;
+  const nuc = a.prog && WP[a.prog.id].nuke || WEAPONS.some(w => w.nuke && a.have[w.id]);
+  const build = ty => { if (big && c.treasury > B[ty].cost * 4) orderBuild(W, c, big, ty); };
+  if (want && T.Ars < 1 + Math.floor(T.P / 40000) && !big.q.some(q => q.ty === 'arsenal') && big.pop >= 200) build('arsenal');
+  if ((a.prog || WEAPONS.some(w => a.have[w.id] && w.tier >= 3)) && T.Rg < 1 && !big.q.some(q => q.ty === 'range')) build('range');
+  const needS = WEAPONS.some(w => a.have[w.id] && w.cost.s > 0) || c.tech.have.vk4 || c.tech.have.vk3;
+  if (needS && T.Mt < (c.tech.have.vk5 ? 2 : 1) && !big.q.some(q => q.ty === 'matlab') && R(W) < .6) build('matlab');
+  if (a.prod && WP[a.prod.id].cost.s > 0 && T.Mt < 1 && c.spec < WP[a.prod.id].cost.s) a.prod = null;
+  // thử nghiệm
+  const untested = WEAPONS.find(w => a.have[w.id] && wRel(c, w.id) < .8 && w.tier >= 2);
+  if (untested && T.Rg >= 1 && R(W) < .45) testWeapon(W, c, untested.id);
+  // sản xuất
+  if (!a.prod && T.Ars >= 1 && c.treasury > 3000) {
+    const mine = WEAPONS.filter(w => a.have[w.id] && (w.cost.s === 0 || T.Mt >= (w.needMt || 1)));
+    let pick = null;
+    if (hasStrat(W.countries.find(o => o.id !== c.id && !o.dead && W.adj[c.id][o.id] && hasStrat(o)) || {}) && a.have.w9 && (a.stock.w9 || 0) < 6) pick = WP.w9;
+    else pick = mine.filter(w => w.strat && !w.shield).sort((x, y) => y.tier - x.tier)[0] || mine.sort((x, y) => y.tier - x.tier)[0];
+    if (pick && !(pick.nuke && (a.stock[pick.id] || 0) >= 3 + Math.floor(amb * 6))) orderProd(W, c, pick.id, 2 + Math.round(intent * 5));
+  }
+}
+
+/* ───────── Công văn: soạn văn bản gửi các bộ ───────── */
+const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|(?<![a-z])ruong|nong trai/], ['mine', /\bmo\b|khoang san/], ['factory', /nha may|cong xuong/], ['market', /\bcho\b|thuong mai khu/], ['school', /truong hoc|(?<!khan )truong|giao duc khu/], ['hospital', /benh vien/], ['infra', /duong|cang|ha tang/], ['barracks', /doanh trai/], ['lab', /vien nghien cuu|phong thi nghiem/], ['arsenal', /xuong vu khi/], ['range', /bai thu/], ['matlab', /vat lieu dac biet|co so vat lieu/]];
+const OWN = { nong: ['farm'], congthuong: ['mine', 'factory', 'market'], giaoduc: ['school'], yte: ['hospital'], xaydung: ['house', 'infra', 'stadium', 'airport'], quocphong: ['barracks', 'arsenal', 'range', 'matlab'], khoahoc: ['lab'], ngoaigiao: [] };
+const DOMAIN = { nong: 'nông nghiệp', congthuong: 'công thương', giaoduc: 'giáo dục', yte: 'y tế', xaydung: 'xây dựng', quocphong: 'quốc phòng', khoahoc: 'khoa học', ngoaigiao: 'ngoại giao' };
+function decree(W, c, mk, text, silent) {
+  URG = true; try { return decree0(W, c, mk, text, silent); } finally { URG = false; }
+}
+function decree0(W, c, mk, text, silent) {
+  if (mk === 'vp') return decreeVP(W, c, text);
+  const m = c.mins[mk], d = MINS[mk]; if (!m) return { ok: false, reply: 'Bộ không tồn tại.' };
+  const done = [], fail = [], t = norm(text), num = (t.match(/(\d+)\s*(%|phan tram)?/) || []);
+  const n = Math.max(1, Math.min(5, +((t.match(/\b(\d{1,2})\b(?!\s*%)/) || [])[1] || 1)));
+  const sk = m.minister.skill;
+  let any = false;
+  // ngân sách
+  if (/(ngan sach|kinh phi)/.test(t)) {
+    any = true; const pct = (t.match(/(\d{1,2})\s*(%|phan tram)/) || [])[1];
+    if (pct) { setBudget(c, mk, +pct / 100); done.push(`đặt ngân sách bộ ở ${pct}%`); }
+    else if (/(giam|cat|bot)/.test(t)) { setBudget(c, mk, m.budget - .05); done.push('giảm ngân sách 5%'); }
+    else { setBudget(c, mk, m.budget + .05); done.push('tăng ngân sách 5%'); }
+  }
+  // ưu tiên
+  const pr = /toan luc|khan truong|khan cap|het suc/.test(t) ? 3 : /day nhanh|nhanh len|gap rut/.test(t) ? 2 : /tam dung|dung lai|ngung/.test(t) ? 0 : /binh thuong|nhu cu/.test(t) ? 1 : -1;
+  if (pr >= 0) { any = true; m.prio = pr; done.push(['tạm dừng thi công', 'trở lại bình thường', 'đẩy nhanh', 'dốc toàn lực'][pr]); }
+  // nhiệm vụ
+  d.ms.forEach((x, i) => { if (t.includes(norm(x[0]))) { any = true; m.mission = i; done.push(`đặt nhiệm vụ "${x[0]}"`); } });
+  // xây công trình
+  if (/\b(xay|khoi cong|lap|mo them|dung them|cho xay)\b/.test(t) && !/thanh pho moi|lap thanh pho/.test(t)) {
+    for (const [ty, re] of BKW) if (re.test(t)) {
+      any = true;
+      if (!OWN[mk].includes(ty)) { fail.push(`${B[ty].n} không thuộc ${d.n}; xin gửi cho bộ phụ trách`); continue; }
+      const cs = (W.byC[c.id] || []).slice().sort((x, y) => y.pop - x.pop), named = cs.find(x => t.includes(norm(x.name)));
+      let k = 0; for (let i = 0; i < n; i++) { const tg = named || cs[i % cs.length]; const r = orderBuild(W, c, tg, ty); if (r === 'ok') k++; else { fail.push(r); break; } }
+      if (k) done.push(`khởi công ${k} ${B[ty].n}${named ? ' tại ' + named.name : ''}`);
+    }
+  }
+  // nuôi quân
+  if (/(tuyen quan|nuoi quan|tang quan|giam quan|quan so|dong vien)/.test(t) && ['quocphong'].includes(mk)) {
+    any = true; const pct = (t.match(/(\d{1,3})\s*(%|phan tram)/) || [])[1];
+    if (pct) { setDraft(c, +pct / 100); done.push(`nuôi quân ở mức ${Math.min(100, +pct)}% trần quân số`); }
+    else if (/giam|cat|bot|xuat ngu|giai ngu/.test(t)) { setDraft(c, (c.draft == null ? 1 : c.draft) - .25); done.push('giảm mức nuôi quân 25%'); }
+    else { setDraft(c, (c.draft == null ? 1 : c.draft) + .25); done.push('tăng mức nuôi quân (xây thêm doanh trại để nâng trần)'); }
+  }
+  // lập thành phố
+  if (/(lap|xay|thanh lap).*(thanh pho)/.test(t) && mk === 'xaydung') {
+    any = true; const off = W.cities.find(x => x.cid === c.id && !x.on); if (!off) fail.push('không còn vùng đất để lập thành phố'); else { const r = foundCity(W, c, off); r === 'ok' ? done.push(`lập thành phố ${off.name}`) : fail.push(r); }
+  }
+  // nghiên cứu / vũ khí
+  if (/nghien cuu|phat trien|che tao|san xuat|thu nghiem|thu bom|thu vu khi/.test(t)) {
+    const wp = WEAPONS.find(w => t.includes(norm(w.n))), te = TECHS.find(x => t.includes(norm(x.n)));
+    const design = /chinh xac/.test(t) ? 'acc' : /suc pha|manh nhat|huy diet/.test(t) ? 'pow' : /re\b|so luong/.test(t) ? 'mass' : (c.leader.amb > .6 ? 'pow' : 'acc');
+    if (wp) {
+      any = true;
+      if (!['quocphong', 'khoahoc'].includes(mk)) fail.push('vũ khí thuộc Bộ Quốc phòng hoặc Bộ Khoa học');
+      else {
+        const have = A(c).have[wp.id];
+        let r; if (/thu nghiem|thu bom|thu vu khi|thu\b/.test(t) && have) { r = testWeapon(W, c, wp.id); r === 'ok' ? done.push(`thử nghiệm ${wp.n} tại bãi thử`) : fail.push(r); }
+        else if (/san xuat|che tao/.test(t) && have) { r = orderProd(W, c, wp.id, n); r === 'ok' ? done.push(`sản xuất ${n} lô ${wp.n}`) : fail.push(r); }
+        else if (!have) { r = startRD(W, c, wp.id, design); r === 'ok' ? done.push(`bắt đầu nghiên cứu ${wp.n} (${DESIGNS[design].n})`) : fail.push(r); }
+        else fail.push(`${wp.n} đã nghiên cứu xong; hãy ra lệnh "sản xuất" hoặc "thử nghiệm"`);
+      }
+    } else if (te && /nghien cuu|phat trien/.test(t)) {
+      any = true; if (mk !== 'khoahoc') fail.push('nghiên cứu công nghệ thuộc Bộ Khoa học'); else { const r = setResearch(c, te.id); r === 'ok' ? done.push(`nghiên cứu "${te.n}"`) : fail.push(`"${te.n}": ${r}`); }
+    }
+  }
+  // ngoại giao
+  const tgC = W.countries.filter(o => !o.dead && o.id !== c.id && t.includes(norm(o.name)))[0];
+  if (tgC) {
+    if (/thuong mai|ky hiep dinh|buon ban/.test(t)) { any = true; if (mk !== 'ngoaigiao') fail.push('thương mại đối ngoại thuộc Bộ Ngoại giao'); else { const r = signTrade(W, c, tgC); r === 'ok' ? done.push(`ký hiệp định thương mại với ${tgC.name}`) : fail.push(r); } }
+    else if (/tang qua|tang tien|vien tro/.test(t)) { any = true; if (mk !== 'ngoaigiao') fail.push('quà tặng thuộc Bộ Ngoại giao'); else { const r = gift(W, c, tgC); r === 'ok' ? done.push(`gửi quà tới ${tgC.name}`) : fail.push(r); } }
+    else if (/hoa binh|dinh chien|xin hoa/.test(t)) { any = true; const r = proposePeace(W, c, tgC); r === 'ok' ? done.push(`đề nghị hòa bình với ${tgC.name}`) : fail.push(r); }
+    else if (/tuyen chien|tan cong|khai chien/.test(t)) { any = true; if (!['quocphong', 'ngoaigiao'].includes(mk)) fail.push('tuyên chiến phải qua Bộ Quốc phòng hoặc Ngoại giao'); else { const r = declareWar(W, c, tgC); r === 'ok' ? done.push(`tuyên chiến với ${tgC.name}`) : fail.push(r); } }
+  }
+  // phản hồi theo năng lực bộ trưởng
+  const who = `Bộ trưởng ${m.minister.name}`;
+  let reply;
+  if (!any) reply = `${who}: Thưa Chủ tịch, tôi chưa rõ chỉ đạo thuộc lĩnh vực ${DOMAIN[mk]}. Xin nêu việc cụ thể, ví dụ: "xây 2 trang trại", "tăng ngân sách", "nghiên cứu Kháng sinh", "ký thương mại với Arnia".`;
+  else {
+    reply = `${who}: ` + (done.length ? `Đã thực hiện: ${done.join('; ')}. ` : '') + (fail.length ? `Chưa làm được: ${fail.map(x => x.replace(/\.$/, '')).join('; ')}. ` : '') + (sk < 45 && done.length ? 'Xin thông cảm, bộ còn thiếu kinh nghiệm nên có thể chậm.' : sk >= 75 && done.length ? 'Bộ sẽ báo cáo kết quả.' : '');
+  }
+  if (!silent) { (c.mail = c.mail || []).push({ d: W.day, min: mk, text, reply, ok: any && done.length > 0 }); if (c.mail.length > 30) c.mail.shift(); }
+  return { ok: any && done.length > 0, reply, any, done, fail };
+}
+
+
+const VPN = ['Lê Minh Khang', 'Trần Bảo An', 'Nguyễn Thu Hà', 'Phạm Quốc Việt', 'Hoàng Mai Anh', 'Đặng Gia Huy'];
+const VPNAME = 'Gia Cát Lượng (Khổng Minh)';
+const vpOf = c => { if (!c.vp) c.vp = { name: VPNAME, skill: 70 }; else if (VPN.includes(c.vp.name)) c.vp.name = VPNAME; return c.vp; };
+const MKW = { nong: /nong nghiep/, congthuong: /cong thuong/, giaoduc: /giao duc/, yte: /\by te\b/, xaydung: /xay dung|giao thong/, quocphong: /quoc phong|quan doi/, khoahoc: /khoa hoc/, ngoaigiao: /ngoai giao/ };
+function routeClause(t, last) {
+  for (const k in MKW) if (MKW[k].test(t)) return k;
+  if (/nghien cuu|phat trien/.test(t) && !/vien nghien cuu/.test(t)) { if (WEAPONS.some(w => t.includes(norm(w.n))) || /vu khi|hat nhan/.test(t)) return 'quocphong'; if (TECHS.some(x => t.includes(norm(x.n)))) return 'khoahoc'; }
+  for (const [ty, re] of BKW) if (re.test(t)) { for (const k in OWN) if (OWN[k].includes(ty)) return k; }
+  if (/thanh pho/.test(t)) return 'xaydung';
+  if (WEAPONS.some(w => t.includes(norm(w.n))) || /vu khi|hat nhan|tuyen chien|tan cong|tuyen quan|nuoi quan|tang quan|giam quan|dong vien/.test(t)) return 'quocphong';
+  if (TECHS.some(x => t.includes(norm(x.n))) || /nghien cuu/.test(t)) return 'khoahoc';
+  if (/thuong mai|hiep dinh|tang qua|hoa binh|ngoai giao|dinh chien/.test(t)) return 'ngoaigiao';
+  return last;
+}
+
+const missingTech = (c, id) => { for (const r of TECH[id].req) if (!c.tech.have[r]) return missingTech(c, r); return id; };
+// Phó Tổng thống không làm được việc thì xin bàn với Chủ tịch: đưa ra đề xuất giải quyết (hiện ở mục Góp ý)
+function escalate(W, c, mk, clause, fails) {
+  const out = [], t = norm(clause), q = (ty) => `xây ${B[ty].n} (${Math.round(B[ty].cost)})`;
+  for (const f of fails) {
+    const short = `"${clause}"`; let text = null, act = null;
+    const need = (f.match(/Ngân khố không đủ (\d+)/) || [])[1];
+    if (need) { text = `Việc ${short} chưa làm được vì ngân khố không đủ ${need} (hiện có ${Math.round(c.treasury)}). Tôi đề xuất tăng thuế doanh nghiệp thêm 3% để có thêm tiền, rồi làm lại việc này.`; act = { t: 'multi', a: [{ t: 'tax', k: 'corp', d: .03 }, { t: 'retry', min: mk, text: clause }] }; }
+    else if (/viện nghiên cứu/.test(f)) { text = `Việc ${short} cần có viện nghiên cứu. Tôi đề xuất ${q('lab')} ngay, xong sẽ giao lại.`; act = { t: 'orderb', ty: 'lab' }; }
+    else if (/xưởng vũ khí/.test(f)) { text = `Việc ${short} cần xưởng vũ khí. Đề xuất ${q('arsenal')}.`; act = { t: 'orderb', ty: 'arsenal' }; }
+    else if (/bãi thử/.test(f)) { text = `Việc ${short} cần bãi thử. Đề xuất ${q('range')}.`; act = { t: 'orderb', ty: 'range' }; }
+    else if (/vật liệu đặc biệt/.test(f)) { text = `Việc ${short} cần cơ sở vật liệu đặc biệt. Đề xuất ${q('matlab')}.`; act = { t: 'orderb', ty: 'matlab' }; }
+    else if (/Chưa đủ điều kiện|Cần công nghệ/.test(f)) {
+      const wp = WEAPONS.find(w => t.includes(norm(w.n))), te = TECHS.find(x => t.includes(norm(x.n))), tid = wp && wp.tech ? wp.tech : te ? te.id : null;
+      if (tid && !c.tech.have[tid]) { const m = missingTech(c, tid); text = `Việc ${short} đòi hỏi công nghệ "${TECH[m].n}" trước. Đề xuất cho Bộ Khoa học nghiên cứu công nghệ này.`; act = { t: 'tech', id: m }; }
+    }
+    else if (/quá nhiều công trình/.test(f)) { text = `Việc ${short} bị nghẽn vì thành phố đang thi công quá nhiều công trình nhà nước. Đề xuất ra lệnh ${MINS[mk].n} dốc toàn lực để xong sớm, rồi tôi giao lại.`; act = { t: 'prio', m: mk, v: 3 }; }
+    if (text) { mkSug(W, 'vp', c, text, act); out.push(text); }
+  }
+  return out;
+}
+
+// Phó Tổng thống họp bàn, rà soát tình hình rồi đề xuất những việc nên làm (hiện ở mục Góp ý)
+const ADV_TOPICS = { xd: 'Xây dựng / nhà ở', kt: 'Kinh tế / sản xuất', xh: 'Xã hội (giáo dục, y tế)', kh: 'Khoa học', qs: 'Quân sự', tm: 'Thương mại' };
+function vpAdvise(W, c, topic) {
+  const v = vpOf(c), T = c.tot, r = c.r, st = c.stat, cs = (W.byC[c.id] || []).slice().sort((x, y) => y.pop - x.pop), big = cs[0];
+  if (!T || !r || !big) return topic === 'preview' ? [] : { n: 0, reply: `Phó Tổng thống ${v.name}: Chưa có đủ số liệu để bàn.` };
+  if (topic !== 'preview') W.sug = W.sug.filter(s => s.min !== 'vp');
+  const L = [], money = n => `${Math.round(n)}`, can = ty => c.treasury >= bcost(big, ty);
+  const add = (score, text, act) => { const t = act.t === 'orderb' ? ({ house: 'xd', infra: 'xd', farm: 'kt', factory: 'kt', mine: 'kt', school: 'xh', hospital: 'xh', lab: 'kh', barracks: 'qs', stadium: 'xd', airport: 'xd' }[act.ty] || 'xd') : ({ found: 'xd', tech: 'kh', rd: 'qs', trade: 'tm', wcbid: 'tm', prio: 'kt', tax: 'kt' }[act.t] || 'xd'); L.push({ score, text, act, topic: t }); };
+  const bn = ty => `${B[ty].n} (${money(bcost(big, ty))}${can(ty) ? '' : ', ngân khố chưa đủ'})`;
+  if (big.pop / (hcap(c, big) + qn(big, 'house') * 20) > .85) add(9, `Dân ở ${big.name} sắp kín chỗ ở (${Math.round(big.pop)}/${Math.round(hcap(c, big))}). Đề xuất xây thêm ${bn('house')} để dân còn tăng.`, { t: 'orderb', ty: 'house' });
+  if (r.food < 1) add(10 - r.food * 3, `Lương thực chỉ đáp ứng ${Math.round(r.food * 100)}% nhu cầu. Đề xuất xây ${bn('farm')}.`, { t: 'orderb', ty: 'farm' });
+  if (T.P >= 60 && r.goods < 1) add(8 - r.goods * 2, `Hàng hóa chỉ đáp ứng ${Math.round(r.goods * 100)}% nhu cầu. Đề xuất xây ${bn('factory')}${T.M < 1 ? ' và cần có mỏ cấp nguyên liệu' : ''}.`, { t: 'orderb', ty: T.M < 1 && T.Fa >= 1 ? 'mine' : 'factory' });
+  if (T.Fa >= 1 && r.matsR < 1) add(7, `Nhà máy thiếu nguyên liệu (${Math.round(r.matsR * 100)}%). Đề xuất xây ${bn('mine')}.`, { t: 'orderb', ty: 'mine' });
+  if (T.P / 200 > T.S + qn(big, 'school') + .5) add(6, `Dân đông mà trường học còn ít, dân trí ${Math.round(st.edu)}. Đề xuất xây ${bn('school')}.`, { t: 'orderb', ty: 'school' });
+  if (T.P / 300 > T.Ho + qn(big, 'hospital') + .5) add(6, `Sức khỏe dân ${Math.round(st.health)}, bệnh viện còn thiếu. Đề xuất xây ${bn('hospital')}.`, { t: 'orderb', ty: 'hospital' });
+  if (T.L < 1 && T.P >= 100) add(7, `Chưa có viện nghiên cứu nên khoa học và vũ khí không tiến được. Đề xuất xây ${bn('lab')}.`, { t: 'orderb', ty: 'lab' });
+  if (st.infra < 30 && T.P >= 100) add(5, `Hạ tầng mới ${Math.round(st.infra)}/100, hạn chế thương mại và kinh tế. Đề xuất xây ${bn('infra')}.`, { t: 'orderb', ty: 'infra' });
+  if (!c.tech.cur) { const ch = TECHS.filter(x => !c.tech.have[x.id] && x.req.every(q => c.tech.have[q])).sort((x, y) => x.cost - y.cost)[0]; if (ch) add(7, `Bộ Khoa học đang rảnh. Đề xuất nghiên cứu "${ch.n}" (${ch.br}).`, { t: 'tech', id: ch.id }); }
+  if (canFound(W, c) === 'ok') { const off = W.cities.find(x => x.cid === c.id && !x.on); if (off) add(8, `Nước đã đủ sức lập thành phố mới ở ${off.name}, mở rộng dân cư và sản xuất (chi 150).`, { t: 'found', id: off.id }); }
+  const threat = Object.keys(W.adj[c.id]).map(i => W.countries[+i]).filter(o => !o.dead && power(o, false) > power(c, true) * 1.3 && (c.rel[o.id] || 0) < 10);
+  if (threat.length && T.Ba * 15 + T.P * .03 <= c.troops * 1.1 && T.P >= 100) add(8, `${threat[0].name} mạnh hơn ta và quan hệ chưa tốt. Đề xuất xây ${bn('barracks')} để nâng trần quân số.`, { t: 'orderb', ty: 'barracks' });
+  { const ev = CURW && CURW.ev, wcL = ev ? Math.round((ev.next - W.day) / 365) : 0;
+    if (ev && ev.host == null && W.day < ev.next && T.St + qn(big, 'stadium') < 1 && T.P >= 150) { const s = siteFor(W, c, 'stadium'); add(8, `World Cup còn khoảng ${wcL} năm nữa, nước nào có sân vận động chuẩn và hạ tầng từ 35 trở lên mới được đăng cai, đem về tiền bạc và uy tín. Đề xuất xây ${bn('stadium')} tại ${s.city.name} (${s.why}).`, { t: 'orderb', ty: 'stadium', cid: s.city.id }); }
+    if (ev && ev.open && wcOK(c) && !ev.bids[c.id]) { const amt = Math.round(Math.max(100, c.treasury * .05)); add(9, `Đã đủ điều kiện đăng cai World Cup (${Object.keys(ev.bids).length} nước đã nộp thầu). Thắng thầu thì GDP tăng 10% một năm và thu tiền du khách, nhưng phải trả giá thầu, thua thì được hoàn. Đề xuất nộp giá thầu ${amt} (5% ngân khố).`, { t: 'wcbid', amt }); }
+    if (ev && ev.open && !wcOK(c) && T.P >= 150) { const miss = wcReq(c).filter(x => !x[1]).map(x => x[0]); if (miss.length) add(8, `Đang mở đấu thầu World Cup nhưng ta còn thiếu: ${miss.join('; ').toLowerCase()}. Phải xây đủ trước hạn đóng thầu (còn khoảng ${Math.max(0, Math.round((ev.next - 365 - W.day) / 30))} tháng).`, { t: 'orderb', ty: (T.St + qn(big, 'stadium') < 1) ? 'stadium' : (T.Ap + qn(big, 'airport') < 1 ? 'airport' : 'infra') }); }
+    if (ev && ev.host == null && st.infra < 35 && T.P >= 150) add(7, `Hạ tầng mới ${Math.round(st.infra)}/100, chưa đủ 35 để đăng cai World Cup. Đề xuất xây ${bn('infra')} và đẩy mạnh giao thông.`, { t: 'orderb', ty: 'infra' });
+    if (st.infra >= 30 && T.P >= 600 && T.Ap + qn(big, 'airport') < Math.max(1, T.P / 30000)) { const s = siteFor(W, c, 'airport'); add(6, `Dân đã đông mà chưa đủ sân bay, hàng không sẽ nối các vùng và tăng buôn bán đường xa. Đề xuất xây ${bn('airport')} tại ${s.city.name} (${s.why}).`, { t: 'orderb', ty: 'airport', cid: s.city.id }); } }
+  const A1 = A(c);
+  if (T.L >= 1 && !A1.prog && threat.length) { const wpn = WEAPONS.filter(w => !A1.have[w.id] && wOK(c, w) && !w.needMt && !w.shield && w.tier >= 2).sort((x, y) => x.tier - y.tier)[0]; if (wpn) add(6, `Có nước láng giềng nguy hiểm. Đề xuất nghiên cứu vũ khí "${wpn.n}" (chi ${wpn.rd}).`, { t: 'rd', id: wpn.id, d: 'acc' }); }
+  if (partners(c) < maxPartners(c)) { const o = W.countries.find(x => !x.dead && x.id !== c.id && !c.trade[x.id] && !atWar(W, c.id, x.id) && (c.rel[x.id] || 0) >= 0 && partners(x) < maxPartners(x)); if (o) add(5, `Còn chỗ cho thêm đối tác thương mại. Đề xuất ký hiệp định thương mại với ${o.name}.`, { t: 'trade', o: o.id }); }
+  if (c.treasury > 4000 && L.length < 3) add(4, `Ngân khố đang dư ${money(c.treasury)} mà chưa dùng. Đề xuất dốc toàn lực cho Bộ Xây dựng để mở rộng nhanh.`, { t: 'prio', m: 'xaydung', v: 3 });
+  if (c.treasury < 100 && c.tax.corp < .3) add(7, `Ngân khố chỉ còn ${money(c.treasury)}. Đề xuất tăng thuế doanh nghiệp thêm 3%.`, { t: 'tax', k: 'corp', d: .03 });
+  L.sort((x, y) => y.score - x.score); if (topic === 'preview') return L.slice(0, 8);
+  const top = L.filter(x => !topic || topic === 'all' || x.topic === topic).slice(0, 5);
+  for (const x of top) mkSug(W, 'vp', c, x.text, x.act);
+  const reply = top.length ? `Quân sư ${v.name}: Thần đã xét thiên thời, địa lợi, nhân hòa của nước ta, xin dâng ${top.length} kế sách để chủ công định đoạt:\n` + top.map((x, i) => `${i + 1}. ${x.text}`).join('\n') : `Phó Tổng thống ${v.name}: Về mảng ${topic && ADV_TOPICS[topic] ? ADV_TOPICS[topic].toLowerCase() : 'này'}, hiện chưa có việc gì cần đề xuất thêm.`;
+  (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: '💡 Bàn bạc, đề xuất phát triển', reply, ok: top.length > 0 }); if (c.mail.length > 30) c.mail.shift();
+  return { n: top.length, reply };
+}
+// Tờ trình: Quân sư tính trước quy mô và phí ngân khố của công văn (chạy thử trên bản sao thế giới), rồi báo để Chủ tịch duyệt
+function quote(W, c, mk, text) {
+  let cp; try { cp = load(save(W)); } catch (er) { return null; }
+  const cc = cp.countries[c.id], t0 = cc.treasury, q0 = new Map(cp.cities.map(t => [t.id, t.q.length])), v = vpOf(c);
+  URG = true; let r; try { r = decree(cp, cc, mk, text, true); } finally { URG = false; }
+  const items = {}; for (const t of cp.cities) if (t.cid === c.id) for (const q of t.q.slice(q0.get(t.id) || 0)) { const k = B[q.ty].n + ' tại ' + t.name; items[k] = (items[k] || 0) + 1; }
+  const spent = Math.max(0, Math.round(t0 - cc.treasury)), L = Object.keys(items).map(k => `• Xây ${items[k]} ${k} (quy mô ${items[k]} công trình)`);
+  const body = String(r.reply).replace(/^(Phó Tổng thống|Bộ trưởng)[^:]*: /, '').split('\n').map(s => s.trim()).filter(Boolean);
+  const bad = !r.ok || (r.fail && r.fail.length) || spent > t0;
+  const text2 = `Quân sư ${v.name}: Thần đã tính toán công văn này, xin chủ công xem:\n${L.length ? L.join('\n') + '\n' : ''}${body.map(s => (s.startsWith('•') ? s : '• ' + s)).join('\n')}\n` +
+    (spent > 0 ? `Tổng phí ngân khố: ${spent} (${Math.round(spent / Math.max(1, t0) * 100)}% ngân khố ${Math.round(t0)}), còn lại ${Math.round(t0 - spent)}.` : 'Việc này chưa tốn ngân khố ngay, chỉ đổi cách điều hành.') +
+    (spent > t0 ? ' Ngân khố KHÔNG ĐỦ!' : '') + (bad ? '\nLưu ý: có việc chưa làm được như trên, xin cân nhắc trước khi duyệt.' : '\nViệc này giao hỏa tốc, công trình xong nhanh gấp đôi. Xin chủ công duyệt.');
+  return { text: text2, spent, ok: r.ok && !bad, t0 };
+}
+function decreeVP(W, c, text) {
+  const v = vpOf(c), parts = String(text).split(/[.;\n]+|,\s+|\s+và\s+|\s+rồi\s+|\s+sau đó\s+/i).map(s => s.trim()).filter(Boolean);
+  const lines = []; let last = null, lastVerb = '', okN = 0, tot = 0, esc2 = 0;
+  for (let p of parts) {
+    let t = norm(p); const verb = (t.match(/^(xay|khoi cong|lap|nghien cuu|san xuat|che tao|thu nghiem|ky|tang|dat)\b/) || [])[1];
+    if (verb) lastVerb = verb; else if (/^\d+\s|^(mot|hai|ba)\s/.test(t) && lastVerb) { p = lastVerb + ' ' + p; t = norm(p); }
+    const mk = routeClause(t, last); tot++;
+    if (!mk) { lines.push(`• "${p}": chưa rõ giao cho bộ nào`); continue; }
+    last = mk; const r = decree(W, c, mk, p, true);
+    const body = r.reply.replace(/^Bộ trưởng [^:]+: /, ''); if (r.ok) okN++;
+    lines.push(`• ${MINS[mk].n}: ${body.trim()}`);
+    if (r.fail && r.fail.length) { const ask = escalate(W, c, mk, p, r.fail); if (ask.length) { esc2 += ask.length; lines.push('   ↳ Tôi xin bàn trực tiếp với Chủ tịch (xem mục Góp ý bên dưới).'); } }
+  }
+  const reply = `Phó Tổng thống ${v.name}: Tôi đã chuyển ${tot} việc tới các bộ, ${okN} việc đã được thực hiện${esc2 ? `, ${esc2} việc cần xin ý kiến Chủ tịch` : ''}.\n${lines.join('\n')}`;
+  (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text, reply, ok: okN > 0 }); if (c.mail.length > 30) c.mail.shift();
+  return { ok: okN > 0, reply };
+}
+
+/* ───────── Vòng lặp ───────── */
+function stepDay(W) {
+  W.day++; CURW = W;
+  for (const c of W.countries) if (!c.dead) { stepCountry(W, c); armsDay(W, c); }
+  if (W.day % 7 === 0) tradeWeek(W);
+  if (W.day % 30 === 0) monthly(W);
+}
+function godPower(W, cid, what) {
+  const c = W.countries[cid]; if (!c || c.dead) return 'Nước không còn.';
+  if (what === 'gold') { c.treasury += 1000; return `Ban 1.000 ngân khố cho ${c.name}.`; }
+  if (what === 'food') { c.food += 500; c.mats += 200; return `Ban lương thực và nguyên liệu cho ${c.name}.`; }
+  if (what === 'quake') { for (const t of W.byC[cid]) t.pop *= 0.85; logEv(W, `🌋 Thiên tai giáng xuống ${c.name}!`, cid, false); return `Thiên tai: ${c.name} mất 15% dân.`; }
+  if (what === 'sage') { c.leader.iq = Math.min(100, c.leader.iq + 5); return `${c.name}: trí tuệ lãnh đạo +5 (nay ${c.leader.iq}).`; }
+  if (what === 'fool') { c.leader.iq = Math.max(20, c.leader.iq - 5); return `${c.name}: trí tuệ lãnh đạo −5 (nay ${c.leader.iq}).`; }
+  return '';
+}
+function begin(W, playerId, leaderName, god) {
+  W.player = playerId; const c = W.countries[playerId];
+  if (god) { W.god = true; logEv(W, 'Chế độ Thần: bạn nắm thế giới và quan sát mọi nước.', c.id, true); W.t0 = Date.now(); return; }
+  c.leader = { name: leaderName || 'Chủ tịch', iq: 70, amb: .4, age0: 45, since: 0 };
+  W.countries.forEach(o => { if (o.id !== playerId) { o.leader.iq = o.leader.iq; } });
+  logEv(W, `Bạn lên lãnh đạo ${c.name}. Hãy ra chỉ đạo cho các bộ.`, c.id, true);
+  W.t0 = Date.now();
+}
+
+/* ───────── Lưu / nạp ───────── */
+const SKIP = new Set(['terr', 'cell', 'byC', 'adj', 'tot', 'r', 'qc', 'fx', 'mapDirty', 'nvol']);
+function save(W) { return JSON.stringify(W, (k, v) => SKIP.has(k) ? undefined : v); }
+function load(str) {
+  const W = JSON.parse(str);
+  for (const t of W.cities) { if (!t.b) t.b = {}; for (const k of BKEYS) if (t.b[k] == null) t.b[k] = 0; }   // bản lưu cũ thiếu công trình mới
+  W.terr = genTerrain(W.seed); assignCells(W); rebuild(W);
+  W.countries.forEach(c => { c.color = hsl2rgb(c.hue, 58, 52); calcFx(c); c.nvol = {}; });
+  W.countries.forEach(c => { if (!c.dead && W.byC[c.id].length) { stepProbe(W, c); } });
+  return W;
+}
+function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái (để giao diện có số ngay)
+  const cs = W.byC[c.id], T = { P: 0, F: 0, M: 0, Fa: 0, Mk: 0, S: 0, Ho: 0, I: 0, Ba: 0, L: 0, H: 0, Ars: 0, Rg: 0, Mt: 0, St: 0, Ap: 0, nc: cs.length };
+  for (const t of cs) { const b = t.b; T.P += t.pop; T.F += b.farm; T.M += b.mine; T.Fa += b.factory; T.Mk += b.market; T.S += b.school; T.Ho += b.hospital; T.I += b.infra; T.Ba += b.barracks; T.L += b.lab; T.H += b.house; T.St += b.stadium || 0; T.Ap += b.airport || 0; T.Ars += b.arsenal || 0; T.Rg += b.range || 0; T.Mt += b.matlab || 0; }
+  c.tot = T; c.qc = {};
+  c.r = c.r || { food: 1, farmU: .1, goods: 1, factU: .1, matsR: 1, mineU: .1 };
+}
+
+const api = {
+  GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
+  newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
+  quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
