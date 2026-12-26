@@ -3,10 +3,10 @@
 const $ = s => document.querySelector(s);
 const { GW, GH, SEA } = Engine, E = Engine;
 const SAVE_KEY = 'tgs_save_v3', SC = 6; // SC: số điểm ảnh mỗi ô của lớp nền
-let advT = 'all', pend = null, fireAsk = false, menuOpen = false, mktOpen = false, sx = { name: '', pd: 5, pr: 4, ps: 2 };
+let warAsk = -1, advT = 'all', pend = null, fireAsk = false, menuOpen = false, mktOpen = false, sx = { name: '', pd: 5, pr: 4, ps: 2 };
 const spent = t0 => { const d = Math.round(t0 - P.treasury); return d > 0 ? ` Ngân khố chi ${fmt(d)}, còn ${fmt(P.treasury)}.` : ''; };
 const GAME_SPEED = 7 / 60; // tốc độ mặc định duy nhất: 1 phút thật = 1 tuần game (7 ngày / 60 giây)
-const TABS = [['ov', '🏛️ Tổng quan'], ['pj', '🏗️ Tiến độ'], ['mn', '📋 Bộ ngành'], ['ec', '💰 Kinh tế'], ['tr', '🚢 Thương mại'], ['ml', '⚔️ Quân đội'], ['wp', '💣 Vũ khí'], ['sc', '🔬 Khoa học'], ['dp', '🌐 Ngoại giao'], ['wd', '🏆 Thế giới'], ['ct', '🏙️ Thành phố'], ['lg', '📜 Nhật ký']];
+const TABS = [['ov', '🏛️ Tổng quan'], ['pj', '🏗️ Tiến độ'], ['mn', '📋 Bộ ngành'], ['ec', '💰 Kinh tế'], ['tr', '🚢 Thương mại'], ['ml', '⚔️ Quân đội'], ['gt', '💥 Giao tranh'], ['wp', '💣 Vũ khí'], ['sc', '🔬 Khoa học'], ['dp', '🌐 Ngoại giao'], ['wd', '🏆 Thế giới'], ['ct', '🏙️ Thành phố'], ['lg', '📜 Nhật ký']];
 
 let view = 'world', viewC = -1, selCity = -1, cam = { x: 0, y: 0, z: 1, auto: true }, W = null, P = null, sel = -1, tab = 'ov', mode = 'pol', acc = 0, sortK = 'gdp', logOnly = true, lastToast = 0, lastInput = 0, hover = -1, labels = [];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -181,7 +181,7 @@ function renderPanel(force) {
   const el = $('#panel'), act = document.activeElement;
   if (!force && (Date.now() - lastInput < 2500 || (act && (act.tagName === 'SELECT' || act.tagName === 'TEXTAREA' || act.type === 'range')))) return;
   const st = el.scrollTop;
-  el.innerHTML = ({ ov: pOverview, pj: pJobs, mn: pMins, ec: pEco, tr: pTrade, ml: pMil, wp: pArms, sc: pSci, dp: pDip, wd: pWorld, ct: pCity, lg: pLog }[tab])();
+  el.innerHTML = ({ ov: pOverview, pj: pJobs, gt: pBattle, mn: pMins, ec: pEco, tr: pTrade, ml: pMil, wp: pArms, sc: pSci, dp: pDip, wd: pWorld, ct: pCity, lg: pLog }[tab])();
   el.scrollTop = st;
 }
 const rankOf = (key) => { const al = W.countries.filter(c => !c.dead).sort((a, b) => key(b) - key(a)); return al.findIndex(c => c.id === W.player) + 1 + '/' + al.length; };
@@ -335,6 +335,19 @@ function warDetail(w, c, o) {
   const reps = rep.slice(0, 5).map(x => `<div class="pv" style="margin:1px 0;font-size:12px">Ngày ${x.d}: ${esc(x.t)}</div>`).join('');
   return `${strat}<div style="margin-top:6px"><b>Mặt trận</b>${rows}</div><div class="pv" style="margin:4px 0">Ta đã mất ${fmt(ls.tr)} quân (${wl(ls)}). Địch mất ${fmt(lo.tr)} quân (${wl(lo)}). Vũ khí mất là mất thật, muốn bù phải sản xuất lại; thiếu ngân khố thì quân thiếu đạn, đánh yếu hẳn.</div>${reps ? `<b>Diễn biến</b>${reps}` : ''}`;
 }
+function pBattle() {
+  const c = P, wars = W.wars.filter(w => w.a === c.id || w.b === c.id), v = E.vpOf(c);
+  const mh = c.tot.Mh || 0, hosp = `<div class="card"><div class="row"><b class="sp">🏥 Bệnh viện quân y: ${mh}</b><button data-a="bld" data-ty="milhosp">+ Xây (${E.B.milhosp.cost})</button></div><div class="pv" style="margin:3px 0">Cứu ${Math.round(Math.min(.55, .12 * mh) * 100)}% thương binh sau mỗi trận trở về hàng ngũ. Mỗi bệnh viện +12%, tối đa 55%.</div></div>`;
+  const cmd = `<div class="card"><div class="row"><b class="sp">🧭 Giao Phó Tổng thống chỉ huy</b><button data-a="vpcmd" class="${c.vpCmd ? 'pri' : ''}">${c.vpCmd ? '✅ Đang giao' : 'Giao cho ' + esc(v.name)}</button></div><div class="pv" style="margin:3px 0">${c.vpCmd ? `${esc(v.name)} (năng lực ${v.skill}) theo dõi tương quan lực lượng mỗi 30 ngày, tự đổi chiến lược tấn công, cân bằng hay phòng thủ, và tự đặt chế tạo bù vũ khí đã mất. Thiếu ngân sách ông ấy sẽ báo anh. Người giỏi ít sai hơn.` : 'Tắt: anh tự chọn chiến lược cho từng cuộc chiến. Bật: Phó Tổng thống lo phần chiến thuật.'}</div></div>`;
+  if (!wars.length) {
+    const nb = Object.keys(W.adj[c.id]).map(Number).map(i => W.countries[i]).filter(o => !o.dead);
+    return `<h3>💥 Giao tranh</h3>${cmd}${hosp}<div class="card"><div class="pv">Hiện không có chiến tranh. Chọn một nước láng giềng để xâm chiếm (bấm hai lần để xác nhận):</div>${nb.map(o => `<div class="row"><span class="sp">${cdot(o)}${o.name} <span class="mut">${E.intelOk(W, c, o) ? 'sức mạnh ' + fmt(E.power(o, false)) : '❓'}</span></span><button data-a="war" data-o="${o.id}">${warAsk === o.id ? '⚠️ Xác nhận đánh!' : '🗡️ Tuyên chiến'}</button></div>`).join('') || '<div class="pv">Không có nước láng giềng.</div>'}</div>`;
+  }
+  return `<h3>💥 Giao tranh</h3>${cmd}${hosp}` + wars.map(w => {
+    const o = W.countries[w.a === c.id ? w.b : w.a], sc = w.a === c.id ? w.score : -w.score;
+    return `<div class="card"><div class="row"><b>⚔️ ${cdot(o)}${o.name}</b><span class="sp"></span><button data-a="rangeview" style="display:none"></button><button data-a="armyview" data-o="${o.id}">👁️ Xem trận</button><button data-a="peace" data-o="${o.id}">Hòa đàm</button></div><div class="pv">Quân địch ${fmt(o.troops)} · lực lượng ${fmt(E.power(o, true))} vs ta ${fmt(E.power(c, false))}</div><div class="row"><span class="lbl">Thế trận</span>${bar(sc + 2, 4, sc >= 0 ? '' : 'r')}<span class="val">${sc >= 0 ? '+' : ''}${sc.toFixed(1)}</span></div>${warDetail(w, c, o)}</div>`;
+  }).join('');
+}
 function pMil() {
   const c = P, T = c.tot, cap = T.P * .03 + T.Ba * 15;
   const wars = W.wars.filter(w => w.a === c.id || w.b === c.id).map(w => {
@@ -352,7 +365,7 @@ function pMil() {
   <p class="pv">Quân số do Bộ Quốc phòng tuyển từ quỹ; doanh trại nâng trần. Duy trì tốn ${fmt(c.upkeep)}/ngày (cả bộ máy). Công nghệ quân sự và nhiệm vụ "Tinh binh" tăng sức mạnh; ổn định xã hội thấp làm yếu quân.</p>
   <h3>Chiến tranh</h3>${wars || '<p class="mut">Đang hòa bình.</p>'}
   <h3>Láng giềng đất liền</h3>
-  ${nb.length ? `<table><tr><th>Nước</th><th>Sức mạnh</th><th>Quan hệ</th><th></th></tr>${nb.map(o => `<tr><td>${cdot(o)}${o.name}</td><td class="${E.intelOk(W, c, o) ? (E.power(o, false) > E.power(c, false) ? 'bad' : 'ok') : 'mut'}">${E.intelOk(W, c, o) ? fmt(E.power(o, false)) : '❓ ' + E.vagueMil(W, c, o)}</td><td>${Math.round(c.rel[o.id] || 0)}</td><td>${E.atWar(W, c.id, o.id) ? '<span class="tag">đang chiến</span>' : `<button class="dng" data-a="war" data-o="${o.id}">Tuyên chiến</button>`}</td></tr>`).join('')}</table>` : '<p class="mut">Không có láng giềng đất liền.</p>'}`;
+  ${nb.length ? `<table><tr><th>Nước</th><th>Sức mạnh</th><th>Quan hệ</th><th></th></tr>${nb.map(o => `<tr><td>${cdot(o)}${o.name}</td><td class="${E.intelOk(W, c, o) ? (E.power(o, false) > E.power(c, false) ? 'bad' : 'ok') : 'mut'}">${E.intelOk(W, c, o) ? fmt(E.power(o, false)) : '❓ ' + E.vagueMil(W, c, o)}</td><td>${Math.round(c.rel[o.id] || 0)}</td><td>${E.atWar(W, c.id, o.id) ? '<span class="tag">đang chiến</span>' : `<button class="dng" data-a="war" data-o="${o.id}">${warAsk === o.id ? '⚠️ Xác nhận đánh!' : 'Tuyên chiến'}</button>`}</td></tr>`).join('')}</table>` : '<p class="mut">Không có láng giềng đất liền.</p>'}`;
 }
 
 function pSci() {
@@ -444,9 +457,11 @@ $('#panel').addEventListener('click', ev => {
   else if (a === 'wcbid') { const r = E.bidWC(W, P, P.treasury * (+d.p) / 100); msg(r); if (r === 'ok') toast('Đã nộp giá thầu đăng cai World Cup.'); }
   else if (a === 'spy') msg(E.spy(W, P, W.countries[+d.o]));
   else if (a === 'gift') msg(E.gift(W, P, W.countries[+d.o]));
+  else if (a === 'vpcmd') { P.vpCmd = !P.vpCmd; if (P.vpCmd) P.vpCmdAt = -99; renderPanel(true); }
+  else if (a === 'armyview') { setView('army'); }
   else if (a === 'wstrat') { P.wstrat = d.k; renderPanel(true); }
   else if (a === 'peace') msg(E.proposePeace(W, P, W.countries[+d.o]));
-  else if (a === 'war') { if (confirm(`Tuyên chiến với ${cname(+d.o)}? Thương mại giữa hai nước sẽ đứt, dân bất mãn hơn.`)) msg(E.declareWar(W, P, W.countries[+d.o])); }
+  else if (a === 'war') { if (warAsk === +d.o) { warAsk = -1; msg(E.declareWar(W, P, W.countries[+d.o])); } else { warAsk = +d.o; toast(`Bấm lần nữa để xác nhận tuyên chiến với ${cname(+d.o)} (thương mại đứt, dân bất mãn hơn).`); } renderPanel(true); }
   else if (a === 'tech') msg(E.setResearch(P, d.id));
   else if (a === 'build') { const t0 = P.treasury, r = E.orderBuildNow(W, P, W.cities[+d.c], d.k); if (r === 'ok') toast('Đã khởi công hỏa tốc.' + spent(t0)); else msg(r); }
   else if (a === 'sort') sortK = d.k;

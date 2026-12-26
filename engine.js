@@ -33,6 +33,7 @@ const B = {
   hospital: { n: 'Bệnh viện',        cost: 300, dur: 40 },
   infra:    { n: 'Đường & cảng',     cost: 300, dur: 50 },
   barracks: { n: 'Doanh trại',       cost: 200, dur: 25 },
+  milhosp:  { n: 'Bệnh viện quân y', cost: 500, dur: 50 },
   lab:      { n: 'Viện nghiên cứu',  cost: 600, dur: 75 },
   arsenal:  { n: 'Xưởng vũ khí',     cost: 700, dur: 70 },
   range:    { n: 'Bãi thử vũ khí',   cost: 600, dur: 60 },
@@ -54,7 +55,7 @@ const MINS = {
     ['Y tế dự phòng', { health: 8 }], ['Khuyến sinh', { popGrow: .3 }], ['Y tế quân đội', { mil: .05, health: 3 }]] },
   xaydung:   { n: 'Bộ Xây dựng & Giao thông', ic: '🛣️', b: ['infra', 'house', 'stadium', 'airport'], ms: [
     ['Mạng lưới đường', { trade: .1, build: .1 }], ['Nhà ở xã hội', { popCap: .15 }], ['Công trường tốc độ', { build: .2 }]] },
-  quocphong: { n: 'Bộ Quốc phòng', ic: '🛡️', b: ['barracks'], ms: [
+  quocphong: { n: 'Bộ Quốc phòng', ic: '🛡️', b: ['barracks', 'milhosp'], ms: [
     ['Phòng thủ vững chắc', { mil: .1, stab: 3 }], ['Tinh binh', { mil: .2 }], ['Dân quân', { troopCost: .3 }]] },
   khoahoc:   { n: 'Bộ Khoa học', ic: '🔬', b: ['lab'], ms: [
     ['Nghiên cứu cơ bản', { sci: .15 }], ['Ứng dụng công nghiệp', { factory: .08, farm: .05 }], ['Hợp tác quốc tế', { sci: .08, trade: .05 }]] },
@@ -321,10 +322,10 @@ function startBuild(W, c, t, ty, pub, durMul) {
 function stepCountry(W, c) {
   const cs = W.byC[c.id]; if (!cs.length) return;
   const gov = 0.4 + c.leader.iq / 90, st = c.stat;
-  const T = { P: 0, F: 0, M: 0, Fa: 0, Mk: 0, S: 0, Ho: 0, I: 0, Ba: 0, L: 0, H: 0, Ars: 0, Rg: 0, Mt: 0, St: 0, Ap: 0, nc: cs.length };
+  const T = { P: 0, F: 0, M: 0, Fa: 0, Mk: 0, S: 0, Ho: 0, I: 0, Ba: 0, Mh: 0, L: 0, H: 0, Ars: 0, Rg: 0, Mt: 0, St: 0, Ap: 0, nc: cs.length };
   c.qc = {};
   for (const t of cs) {
-    const b = t.b; T.P += t.pop; T.F += b.farm; T.M += b.mine; T.Fa += b.factory; T.Mk += b.market; T.S += b.school; T.Ho += b.hospital; T.I += b.infra; T.Ba += b.barracks; T.L += b.lab; T.H += b.house; T.St += b.stadium || 0; T.Ap += b.airport || 0; T.Ars += b.arsenal || 0; T.Rg += b.range || 0; T.Mt += b.matlab || 0;
+    const b = t.b; T.P += t.pop; T.F += b.farm; T.M += b.mine; T.Fa += b.factory; T.Mk += b.market; T.S += b.school; T.Ho += b.hospital; T.I += b.infra; T.Ba += b.barracks; T.Mh += b.milhosp || 0; T.L += b.lab; T.H += b.house; T.St += b.stadium || 0; T.Ap += b.airport || 0; T.Ars += b.arsenal || 0; T.Rg += b.range || 0; T.Mt += b.matlab || 0;
     for (const q of t.q) c.qc[q.ty] = (c.qc[q.ty] || 0) + 1;
   }
   c.tot = T; const P = T.P;
@@ -582,10 +583,26 @@ function weaponLoss(W, c, share, rate, lossMod, rec) {
   }
   return parts;
 }
+// Phó Tổng thống chỉ huy chiến thuật: đánh giá tương quan và đổi chiến lược; càng giỏi càng ít sai
+function vpCommand(W, c, w, o) {
+  if (W.day - (c.vpCmdAt || -99) < 30) return; c.vpCmdAt = W.day; const v = vpOf(c);
+  const pa = power(c, false), pb = power(o, true), r = pa / (pa + pb + 1e-9), thin = c.treasury < c.troops * .5 && c.treasury < 2000;
+  let k = r > .58 ? 'tancong' : r < .42 || thin ? 'phongthu' : 'canbang';
+  if (R(W) > v.skill / 100 + .25) k = ['tancong', 'canbang', 'phongthu'][Math.floor(R(W) * 3)];
+  if (c.wstrat !== k) {
+    c.wstrat = k; const why = thin ? 'ngân khố cạn, cần giữ sức' : r > .58 ? `ta mạnh hơn ${o.name} (${Math.round(r * 100)}%)` : r < .42 ? `${o.name} mạnh hơn ta (${Math.round(r * 100)}%)` : 'hai bên cân sức';
+    const txt = `🧭 ${v.name} đổi chiến lược sang "${STRAT[k].n}": ${why}.`; w.rep.unshift({ d: W.day, t: txt }); if (w.rep.length > 14) w.rep.pop(); logEv(W, txt, c.id, true);
+  }
+  // bù vũ khí đã mất
+  const a = A(c); c.wpeak = c.wpeak || {};
+  for (const wp of WEAPONS) { const n = a.stock[wp.id] || 0; if (!wp.pow || wp.nuke || !a.have[wp.id]) continue; c.wpeak[wp.id] = Math.max(c.wpeak[wp.id] || 0, n);
+    if (n < c.wpeak[wp.id] * .5 && !(c.plans || []).some(p => p.id === wp.id && !p.done)) { const lack = Math.ceil((c.wpeak[wp.id] - n) / 2); vpPlan(W, c, wp.id, lack, a.have[wp.id]); logEv(W, `🏭 ${v.name} tự đặt chế tạo bù ${lack} ${wp.n} đã mất ngoài mặt trận.`, c.id, true); } }
+}
 function warTick(W) {
   for (const w of [...W.wars]) {
     const a = W.countries[w.a], b = W.countries[w.b]; warInit(w);
     if (a.dead || b.dead) { endWar(W, w); continue; }
+    for (const pc of [a, b]) if (isP(W, pc) && !pc.auto && pc.vpCmd && !pc.vpVac) vpCommand(W, pc, w, pc === a ? b : a);
     const sides = [[a, b, 'a'], [b, a, 'b']];
     // mở / dọn mặt trận
     w.fr = w.fr.filter(f => { const t = W.cities[f.tid]; return t && t.cid === (f.att === 'a' ? w.b : w.a); });
@@ -617,13 +634,14 @@ function warTick(W) {
       const r = SX / (SX + SY + 1e-9);
       const comX = cX, comY = cY + gY;
       const lX = Math.min(X.troops * .5, comX * (.015 + .05 * (1 - r)) * sx.loss * (.7 + R(W) * .6)), lY = Math.min(Y.troops * .5, comY * (.015 + .05 * r) * sy.loss * (.7 + R(W) * .6));
-      X.troops = Math.max(0, X.troops - lX); Y.troops = Math.max(0, Y.troops - lY); w.loss[kx].tr += lX; w.loss[ky].tr += lY;
+      const hX = Math.min(.55, .12 * ((X.tot && X.tot.Mh) || 0)) * lX, hY = Math.min(.55, .12 * ((Y.tot && Y.tot.Mh) || 0)) * lY;   // bệnh viện quân y cứu thương binh
+      X.troops = Math.max(0, X.troops - lX + hX); Y.troops = Math.max(0, Y.troops - lY + hY); w.loss[kx].tr += lX - hX; w.loss[ky].tr += lY - hY;
       for (const [c, l] of [[X, lX], [Y, lY]]) { const cs = W.byC[c.id] || [], P0 = c.tot ? c.tot.P : 1; for (const tt of cs) tt.pop = Math.max(5, tt.pop - l * .35 * tt.pop / P0); }
       const wlX = weaponLoss(W, X, 1 / nX, .012 + .035 * (1 - r), sx.loss, w.loss[kx]), wlY = weaponLoss(W, Y, 1 / nX, .012 + .035 * r, sy.loss, w.loss[ky]);
       f.prog = Math.max(-.3, f.prog + (r - .5) * .9); f.r = r; f.lx = lX; f.ly = lY;
       t.dmg = (t.dmg || 0) + cityValue(t) * (.004 + .014 * r);
       score += f.att === 'a' ? f.prog : -f.prog;
-      const rep = `🪖 Trận ${t.name}: ${X.name} ${r > .5 ? 'chiếm ưu thế' : 'bị cầm chân'} (${Math.round(r * 100)}%). ${X.name} mất ${Math.round(lX)} quân${wlX.length ? ', ' + wlX.join(', ') : ''}; ${Y.name} mất ${Math.round(lY)} quân${wlY.length ? ', ' + wlY.join(', ') : ''}.`;
+      const rep = `🪖 Trận ${t.name}: ${X.name} ${r > .5 ? 'chiếm ưu thế' : 'bị cầm chân'} (${Math.round(r * 100)}%). ${X.name} mất ${Math.round(lX)} quân${wlX.length ? ', ' + wlX.join(', ') : ''}; ${Y.name} mất ${Math.round(lY)} quân${wlY.length ? ', ' + wlY.join(', ') : ''}${hX + hY >= 1 ? `. Quân y cứu ${Math.round(hX + hY)} thương binh` : ''}.`;
       warRep(W, w, rep, false);
       if (f.prog >= 1) { capture(W, X, Y, t); w.fr.splice(w.fr.indexOf(f), 1); warRep(W, w, `🏴 ${X.name} chiếm ${t.name} sau chuỗi trận đánh.`, false); }
       else if (f.prog <= -.25) { w.fr.splice(w.fr.indexOf(f), 1); w.cool[kx] = W.day + 40; warRep(W, w, `🛡️ ${Y.name} đẩy lùi cuộc tấn công vào ${t.name}.`, true); }
@@ -1225,8 +1243,8 @@ function aiArms(W, c) {
 
 /* ───────── Công văn: soạn văn bản gửi các bộ ───────── */
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|(?<![a-z])ruong|nong trai/], ['mine', /\bmo\b|khoang san/], ['factory', /nha may|cong xuong/], ['market', /\bcho\b|thuong mai khu/], ['school', /truong hoc|(?<!khan )truong|giao duc khu/], ['hospital', /benh vien/], ['infra', /duong|cang|ha tang/], ['barracks', /doanh trai/], ['lab', /vien nghien cuu|phong thi nghiem/], ['arsenal', /xuong vu khi/], ['range', /bai thu/], ['matlab', /vat lieu dac biet|co so vat lieu/]];
-const OWN = { nong: ['farm'], congthuong: ['mine', 'factory', 'market'], giaoduc: ['school'], yte: ['hospital'], xaydung: ['house', 'infra', 'stadium', 'airport'], quocphong: ['barracks', 'arsenal', 'range', 'matlab'], khoahoc: ['lab'], ngoaigiao: [] };
+const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|(?<![a-z])ruong|nong trai/], ['mine', /\bmo\b|khoang san/], ['factory', /nha may|cong xuong/], ['market', /\bcho\b|thuong mai khu/], ['school', /truong hoc|(?<!khan )truong|giao duc khu/], ['infra', /duong|cang|ha tang/], ['milhosp', /benh vien quan y|quan y/], ['hospital', /benh vien(?! quan)/], ['barracks', /doanh trai/], ['lab', /vien nghien cuu|phong thi nghiem/], ['arsenal', /xuong vu khi/], ['range', /bai thu/], ['matlab', /vat lieu dac biet|co so vat lieu/]];
+const OWN = { nong: ['farm'], congthuong: ['mine', 'factory', 'market'], giaoduc: ['school'], yte: ['hospital'], xaydung: ['house', 'infra', 'stadium', 'airport'], quocphong: ['barracks', 'milhosp', 'arsenal', 'range', 'matlab'], khoahoc: ['lab'], ngoaigiao: [] };
 const DOMAIN = { nong: 'nông nghiệp', congthuong: 'công thương', giaoduc: 'giáo dục', yte: 'y tế', xaydung: 'xây dựng', quocphong: 'quốc phòng', khoahoc: 'khoa học', ngoaigiao: 'ngoại giao' };
 function decree(W, c, mk, text, silent) {
   URG = true; SRC = 'Chiến lược: ' + String(text).slice(0, 40); try { return decree0(W, c, mk, text, silent); } finally { URG = false; SRC = ''; }
@@ -1494,8 +1512,8 @@ function load(str) {
   return W;
 }
 function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái (để giao diện có số ngay)
-  const cs = W.byC[c.id], T = { P: 0, F: 0, M: 0, Fa: 0, Mk: 0, S: 0, Ho: 0, I: 0, Ba: 0, L: 0, H: 0, Ars: 0, Rg: 0, Mt: 0, St: 0, Ap: 0, nc: cs.length };
-  for (const t of cs) { const b = t.b; T.P += t.pop; T.F += b.farm; T.M += b.mine; T.Fa += b.factory; T.Mk += b.market; T.S += b.school; T.Ho += b.hospital; T.I += b.infra; T.Ba += b.barracks; T.L += b.lab; T.H += b.house; T.St += b.stadium || 0; T.Ap += b.airport || 0; T.Ars += b.arsenal || 0; T.Rg += b.range || 0; T.Mt += b.matlab || 0; }
+  const cs = W.byC[c.id], T = { P: 0, F: 0, M: 0, Fa: 0, Mk: 0, S: 0, Ho: 0, I: 0, Ba: 0, Mh: 0, L: 0, H: 0, Ars: 0, Rg: 0, Mt: 0, St: 0, Ap: 0, nc: cs.length };
+  for (const t of cs) { const b = t.b; T.P += t.pop; T.F += b.farm; T.M += b.mine; T.Fa += b.factory; T.Mk += b.market; T.S += b.school; T.Ho += b.hospital; T.I += b.infra; T.Ba += b.barracks; T.Mh += b.milhosp || 0; T.L += b.lab; T.H += b.house; T.St += b.stadium || 0; T.Ap += b.airport || 0; T.Ars += b.arsenal || 0; T.Rg += b.range || 0; T.Mt += b.matlab || 0; }
   c.tot = T; c.qc = {};
   c.r = c.r || { food: 1, farmU: .1, goods: 1, factU: .1, matsR: 1, mineU: .1 };
 }
@@ -1503,7 +1521,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  vpPlan, vpPlans, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  vpPlan, vpPlans, vpCommand, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

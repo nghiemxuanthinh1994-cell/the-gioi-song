@@ -5,13 +5,13 @@ const TW = 64, TH = 32;
 const hr = (a, b, c) => { const s = Math.sin(a * 127.1 + b * 311.7 + (c || 0) * 74.7) * 43758.5453; return s - Math.floor(s); };
 const isRoad = (x, y) => x % 5 === 3 || y % 5 === 3;
 const isoP = (gx, gy) => [(gx - gy) * TW / 2, (gx + gy) * TH / 2];
-const BH = { house: 14, farm: 3, mine: 12, factory: 22, market: 13, school: 22, hospital: 22, lab: 18, infra: 9, barracks: 12, arsenal: 18, range: 6, matlab: 16, stadium: 16, airport: 10 };
+const BH = { house: 14, farm: 3, mine: 12, factory: 22, market: 13, school: 22, hospital: 22, lab: 18, infra: 9, barracks: 12, milhosp: 16, arsenal: 18, range: 6, matlab: 16, stadium: 16, airport: 10 };
 const lay = {};
 
 function layoutFor(id) {
   const key = id + ':' + CN; if (lay[key]) return lay[key];
   const cr = 4 + (CN - 27) * .2;   // bán kính khu lõi (nhà ở, chợ, trường, viện...) nở theo kích cỡ lưới
-  const L = { house: [], farm: [], mine: [], factory: [], barracks: [], market: [], school: [], hospital: [], lab: [], infra: [], arsenal: [], range: [], matlab: [], stadium: [], airport: [] }, core = [];
+  const L = { house: [], farm: [], mine: [], factory: [], barracks: [], milhosp: [], market: [], school: [], hospital: [], lab: [], infra: [], arsenal: [], range: [], matlab: [], stadium: [], airport: [] }, core = [];
   for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) {
     if (isRoad(x, y)) continue;
     const dx = x - CC, dy = y - CC, d = Math.hypot(dx, dy), a = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, j = hr(x, y, id) * 1.6;
@@ -20,6 +20,7 @@ function layoutFor(id) {
     else if (d >= cr + 1.5 && a >= 150 && a < 240) ty = 'mine';
     else if (d >= cr + .5 && a >= 60 && a < 130) ty = 'factory';
     else if (d >= cr + 4.5 && a >= 240 && a < 300) ty = a < 262 ? 'arsenal' : a < 280 ? 'range' : 'matlab';
+    else if (d >= cr + 1 && a >= 285 && a < 300) ty = 'milhosp';
     else if (d >= cr + 1 && a >= 240 && a < 300) ty = 'barracks';
     else if (d >= cr + 3 && a >= 130 && a < 150) ty = 'airport';
     if (ty) L[ty].push([x, y, d + j]); else core.push([x, y, d + j]);
@@ -65,14 +66,14 @@ const eraOf = c => { const n = Object.keys(c.tech.have).length; return n >= 12 ?
 
 /* ───── vẽ từng loại công trình ───── */
 // Ảnh công trình vẽ bằng Gemini (sprites/<loại>.png, nền trong suốt, đáy ảnh = góc dưới của ô đất)
-const BSPR = {}, BSPR_LIST = ['house', 'farm', 'mine', 'factory', 'market', 'school', 'hospital', 'lab', 'infra', 'barracks', 'arsenal', 'range', 'matlab', 'stadium', 'airport', 'palace', 'park', 'port', 'site1', 'site2', 'site3', 'ruin', 'fire', 'lot', 'house2', 'farm2', 'mine2', 'factory2', 'market2', 'school2'];
+const BSPR = {}, BSPR_LIST = ['house', 'farm', 'mine', 'factory', 'market', 'school', 'hospital', 'lab', 'infra', 'barracks', 'milhosp', 'arsenal', 'range', 'matlab', 'stadium', 'airport', 'palace', 'park', 'port', 'site1', 'site2', 'site3', 'ruin', 'fire', 'lot', 'house2', 'farm2', 'mine2', 'factory2', 'market2', 'school2'];
 const RSPR = {};   // cơ sở bãi thử (Gemini), đặt thẳng trên mặt đất
 if (typeof Image !== 'undefined') for (const k of ['bai-ham', 'bai-giandai', 'bai-radar', 'bai-thap', 'bai-nha', 'bai-bon', 'muc-nha1', 'muc-nha2', 'muc-dung', 'muc-ho', 'muc-xe', 'muc-bia']) { const im = new Image(); im.onload = () => { RSPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=1'; }
 function rspr(ctx, k, x, y, h, a) {   // vẽ ảnh đặt chân tại (x,y)
   const im = RSPR[k]; if (!im) return false; const w = im.naturalWidth * h / im.naturalHeight; if (a != null) ctx.globalAlpha = a; ctx.drawImage(im, x - w / 2, y - h, w, h); ctx.globalAlpha = 1; return true;
 }
 let MODERN = false;   // từ năm 15 trở đi dùng ảnh công trình hiện đại
-if (typeof Image !== 'undefined') for (const k of BSPR_LIST) { const im = new Image(); im.onload = () => { BSPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=4'; }
+if (typeof Image !== 'undefined') for (const k of BSPR_LIST) { const im = new Image(); im.onload = () => { BSPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=5'; }
 function drawBSprite(ctx, it, key) {
   const kk = key || it.ty, im = (MODERN && !key && BSPR[kk + '2']) || BSPR[kk]; if (!im) return false;
   const w = TW * .98 * (1 + .07 * Math.min(it.lv, 3)), h = im.height * w / im.width, p = isoP(it.gx + .5, it.gy + .5), by = isoP(it.gx + 1, it.gy + 1)[1] + 5;
@@ -160,6 +161,11 @@ function drawBuilding(ctx, it, st) {
       const h = 12 * f, bx = box(ctx, gx, gy, h, '#6a8a6a', .1), p = up(isoP(gx + .5, gy + .5), h);
       ctx.fillStyle = '#8fe86d'; ctx.beginPath(); ctx.arc(p[0], p[1] - 4, 6, 0, 7); ctx.fill();
       ctx.strokeStyle = `rgba(150,255,120,${.4 + .4 * Math.sin(tm * 4)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1] - 4, 10, 0, 7); ctx.stroke();
+      break;
+    }
+    case 'milhosp': {
+      const h = 14 * f, bx = box(ctx, gx, gy, h, '#7d8f5a', .1); roof(ctx, bx, 5, '#e8ece0'); const p = up(isoP(gx + .5, gy + .5), h);
+      ctx.fillStyle = '#d33'; ctx.fillRect(p[0] - 1.5, p[1] - 9, 3, 9); ctx.fillRect(p[0] - 4.5, p[1] - 6, 9, 3);
       break;
     }
     case 'barracks': {
@@ -299,9 +305,9 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
 
 /* ───── khu quân sự: các chủng binh di chuyển ───── */
 // Ảnh chủng binh vẽ bằng Gemini: sprites/<loại>.png = dải ngang n khung (quay mặt sang phải); thiếu ảnh thì vẽ tạm bằng hình khối.
-const SPRITE_DEF = { inf: { n: 4, h: 50 }, cav: { n: 4, h: 54 }, art: { n: 4, h: 42 }, tank: { n: 4, h: 40 }, air: { n: 4, h: 36 }, msl: { n: 4, h: 44 }, ship: { n: 1, h: 52 }, sub: { n: 1, h: 26 }, jet: { n: 1, h: 30 }, uav: { n: 1, h: 26 } };
+const SPRITE_DEF = { inf: { n: 4, h: 50 }, cav: { n: 4, h: 54 }, art: { n: 4, h: 42 }, tank: { n: 4, h: 40 }, air: { n: 4, h: 36 }, msl: { n: 4, h: 44 }, ship: { n: 1, h: 38, f: 'tau-chien' }, sub: { n: 1, h: 22, f: 'tau-ngam' }, jet: { n: 1, h: 24, f: 'may-bay' }, uav: { n: 1, h: 22, f: 'uav' } };
 const SPR = {};
-if (typeof Image !== 'undefined') for (const k in SPRITE_DEF) { const im = new Image(); im.onload = () => { SPR[k] = im; }; im.src = 'sprites/' + k + '.png?v=2'; }
+if (typeof Image !== 'undefined') for (const k in SPRITE_DEF) { const im = new Image(); im.onload = () => { SPR[k] = im; }; im.src = 'sprites/' + (SPRITE_DEF[k].f || k) + '.png?v=3'; }
 const UNIT_NAME = { inf: 'Bộ binh', cav: 'Kỵ binh', art: 'Pháo binh', tank: 'Xe tăng', air: 'Không quân', msl: 'Tên lửa', ship: 'Tàu chiến', sub: 'Tàu ngầm', jet: 'Máy bay chiến đấu', uav: 'UAV' };
 const armyState = {};
 function drawSpr(ctx, k, frame, x, y, h, flip, tint) {
@@ -355,8 +361,16 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   const frontX = en ? w * (.12 + S.adv * .78) : 0;
   const seaOn = a.ship || a.sub || (en && (E.army(en).ship || E.army(en).sub));
   if (seaOn) { const sg = ctx.createLinearGradient(0, h * .8, 0, h); sg.addColorStop(0, '#2d6a8f'); sg.addColorStop(1, '#123a56'); ctx.fillStyle = sg; ctx.fillRect(0, h * .8, w, h * .2); ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 1.5; for (let i = 0; i < 14; i++) { const wx = ((i * 97 + t * 14) % (w + 60)) - 30, wy = h * (.82 + (i % 5) * .035); ctx.beginPath(); ctx.moveTo(wx, wy); ctx.quadraticCurveTo(wx + 8, wy - 3, wx + 16, wy); ctx.stroke(); } }
+  const isNav = u => (u.ship + u.sub) > 0 && (u.ship + u.sub) * 2 >= (u.art + u.tank + u.cav + u.inf / 10);   // lực lượng chủ yếu là hải quân: đánh trên biển
   const draw = (arr, side, col, tint, units) => {
+    const nav = en && isNav(units);
+    if (nav) {   // phe đánh dưới biển: nền biển cho nửa của mình
+      const x0 = side > 0 ? 0 : frontX, x1 = side > 0 ? frontX : w, sg2 = ctx.createLinearGradient(0, h * .4, 0, h); sg2.addColorStop(0, '#3f86ad'); sg2.addColorStop(1, '#0f3350');
+      ctx.fillStyle = sg2; ctx.fillRect(x0, h * .4, x1 - x0, h * .6); ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 16; i++) { const wx = x0 + ((i * 83 + t * 16) % Math.max(60, x1 - x0)), wy = h * (.46 + (i % 7) * .07); ctx.beginPath(); ctx.moveTo(wx, wy); ctx.quadraticCurveTo(wx + 9, wy - 3, wx + 18, wy); ctx.stroke(); }
+    }
     for (const L of armyLayout(units, w, sc)) {
+      if (nav && ['inf', 'cav', 'art', 'tank'].includes(L.k)) continue;
       const def = SPRITE_DEF[L.k], hh = (def.h * sc) * (L.k === 'air' ? 1.1 : 1);
       for (let i = 0; i < L.n; i++) {
         const row = i % 3, col2 = Math.floor(i / 3), seed = i * 1.7 + L.k.length;
@@ -364,8 +378,8 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
         if (L.k === 'air') { const per = 14 + i; const u = ((t / per + i * .13) % 1); x = side > 0 ? -60 + u * (w + 120) : w + 60 - u * (w + 120); y = h * (.14 + .06 * (i % 3)) + Math.sin(t + i) * 6; }
         else if (L.k === 'jet') { const per = 6 + i * .7, u = ((t / per + i * .21) % 1); x = side > 0 ? -60 + u * (w + 120) : w + 60 - u * (w + 120); y = h * (.1 + .05 * (i % 4)) + Math.sin(t * 2 + i) * 4; moving = true; }
         else if (L.k === 'uav') { x = side > 0 ? w * (.22 + (i % 6) * .06) + Math.sin(t * .6 + i) * 24 : w - (w * (.22 + (i % 6) * .06) + Math.sin(t * .6 + i) * 24); y = h * (.22 + .03 * (i % 3)) + Math.sin(t * 1.3 + i) * 5; moving = false; }
-        else if (L.k === 'ship') { x = side > 0 ? w * .1 + i * 78 * sc + Math.sin(t * .7 + i) * 6 : w - (w * .1 + i * 78 * sc + Math.sin(t * .7 + i) * 6); y = h * .88 + (i % 2) * 14 * sc + Math.sin(t * 1.6 + i) * 2; moving = false; }
-        else if (L.k === 'sub') { x = side > 0 ? w * .16 + i * 90 * sc + Math.sin(t * .5 + i) * 10 : w - (w * .16 + i * 90 * sc + Math.sin(t * .5 + i) * 10); y = h * .955 + Math.sin(t + i) * 2; moving = false; }
+        else if (L.k === 'ship') { x = side > 0 ? w * .1 + i * 78 * sc + Math.sin(t * .7 + i) * 6 : w - (w * .1 + i * 78 * sc + Math.sin(t * .7 + i) * 6); y = (nav ? h * (.66 + (i % 3) * .06) : h * .88 + (i % 2) * 14 * sc) + Math.sin(t * 1.6 + i) * 2; moving = false; }
+        else if (L.k === 'sub') { x = side > 0 ? w * .16 + i * 90 * sc + Math.sin(t * .5 + i) * 10 : w - (w * .16 + i * 90 * sc + Math.sin(t * .5 + i) * 10); y = (nav ? h * (.84 + (i % 2) * .05) : h * .955) + Math.sin(t + i) * 2; moving = false; }
         else if (L.k === 'msl') { x = side > 0 ? w * .08 + i * 44 * sc : w - (w * .08 + i * 44 * sc); moving = false; }
         else if (L.k === 'art') { x = side > 0 ? w * .12 + col2 * 40 * sc + row * 8 : w - (w * .12 + col2 * 40 * sc); moving = !!en && Math.abs(S.adv - target) > .02; }
         else if (en) { // chiến tranh: tiến sát mặt trận rồi dao động giao chiến
