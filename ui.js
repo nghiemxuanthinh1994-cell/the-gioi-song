@@ -6,7 +6,7 @@ const SAVE_KEY = 'tgs_save_v3', SC = 6; // SC: số điểm ảnh mỗi ô của
 let advT = 'all', pend = null, fireAsk = false, menuOpen = false;
 const spent = t0 => { const d = Math.round(t0 - P.treasury); return d > 0 ? ` Ngân khố chi ${fmt(d)}, còn ${fmt(P.treasury)}.` : ''; };
 const GAME_SPEED = 7 / 60; // tốc độ mặc định duy nhất: 1 phút thật = 1 tuần game (7 ngày / 60 giây)
-const TABS = [['ov', '🏛️ Tổng quan'], ['mn', '📋 Bộ ngành'], ['ec', '💰 Kinh tế'], ['tr', '🚢 Thương mại'], ['ml', '⚔️ Quân đội'], ['wp', '💣 Vũ khí'], ['sc', '🔬 Khoa học'], ['dp', '🌐 Ngoại giao'], ['wd', '🏆 Thế giới'], ['ct', '🏙️ Thành phố'], ['lg', '📜 Nhật ký']];
+const TABS = [['ov', '🏛️ Tổng quan'], ['pj', '🏗️ Tiến độ'], ['mn', '📋 Bộ ngành'], ['ec', '💰 Kinh tế'], ['tr', '🚢 Thương mại'], ['ml', '⚔️ Quân đội'], ['wp', '💣 Vũ khí'], ['sc', '🔬 Khoa học'], ['dp', '🌐 Ngoại giao'], ['wd', '🏆 Thế giới'], ['ct', '🏙️ Thành phố'], ['lg', '📜 Nhật ký']];
 
 let view = 'world', viewC = -1, selCity = -1, cam = { x: 0, y: 0, z: 1, auto: true }, W = null, P = null, sel = -1, tab = 'ov', mode = 'pol', acc = 0, sortK = 'gdp', logOnly = true, lastToast = 0, lastInput = 0, hover = -1, labels = [];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -168,7 +168,7 @@ cv.addEventListener('click', ev => {
 function setTab(t) { tab = t; renderTabs(); renderPanel(true); if (innerWidth <= 900 && sheet === 0) { sheet = 1; applySheet(); } }
 function renderTabs() {
   $('#tabs').innerHTML = TABS.map(([k, n]) => {
-    let bd = ''; if (k === 'mn' && W && W.sug.length) bd = `<span class="bd">${W.sug.length}</span>`;
+    let bd = ''; if (k === 'mn' && W && W.sug.length) bd = `<span class="bd">${W.sug.length}</span>`; if (k === 'pj' && W && P) { const n = E.jobList(W, P).filter(j => !j.done && !j.lost).length; if (n) bd = `<span class="bd">${n}</span>`; }
     return `<button data-a="tab" data-t="${k}" class="${k === tab ? 'on' : ''}">${n}${bd}</button>`;
   }).join('');
 }
@@ -181,7 +181,7 @@ function renderPanel(force) {
   const el = $('#panel'), act = document.activeElement;
   if (!force && (Date.now() - lastInput < 2500 || (act && (act.tagName === 'SELECT' || act.tagName === 'TEXTAREA' || act.type === 'range')))) return;
   const st = el.scrollTop;
-  el.innerHTML = ({ ov: pOverview, mn: pMins, ec: pEco, tr: pTrade, ml: pMil, wp: pArms, sc: pSci, dp: pDip, wd: pWorld, ct: pCity, lg: pLog }[tab])();
+  el.innerHTML = ({ ov: pOverview, pj: pJobs, mn: pMins, ec: pEco, tr: pTrade, ml: pMil, wp: pArms, sc: pSci, dp: pDip, wd: pWorld, ct: pCity, lg: pLog }[tab])();
   el.scrollTop = st;
 }
 const rankOf = (key) => { const al = W.countries.filter(c => !c.dead).sort((a, b) => key(b) - key(a)); return al.findIndex(c => c.id === W.player) + 1 + '/' + al.length; };
@@ -227,6 +227,13 @@ function offProv(c) {
   const ok = E.canFound(W, c) === 'ok';
   return `<h3>Vùng đất chưa lập thành phố</h3>${off.map(t => `<div class="row" style="padding:3px 0"><span class="sp">${t.name} <span class="mut">(${t.area} ô đất)</span></span><button data-a="found" data-id="${t.id}" ${ok ? '' : 'disabled'}>Lập thành phố (150)</button></div>`).join('')}<p class="pv">${ok ? 'Chia 10% dân thành phố lớn nhất sang vùng mới.' : esc(E.canFound(W, c))}</p>`;
 }
+function pJobs() {
+  const c = P;
+  const jl = E.jobList(W, c).slice(0, 14), act = jl.filter(j => !j.done && !j.lost);
+  const jobsCard = `<div class="card"><b>📋 Tiến độ công việc đã giao</b> <span class="mut" style="font-size:12px">${act.length ? act.length + ' việc đang thi công, trung bình ' + Math.round(act.reduce((s, j) => s + j.pct, 0) / act.length) + '%' : 'không có việc đang làm'}</span>
+    ${jl.length ? jl.map(j => `<div class="row" style="flex-wrap:wrap;gap:4px"><span class="lbl" style="width:150px">${j.done ? '✅' : j.lost ? '❌' : '🏗️'} ${esc(j.name)} · ${esc(j.cn)}</span>${bar(j.pct, 100)}<span class="val" style="width:110px">${j.done ? 'xong ngày ' + j.done : j.lost ? 'đã hủy' : j.pct + '% · còn ' + j.left + 'd' + (j.crew ? ' 👷' + j.crew : '')}</span><span class="pv" style="width:100%;margin:0 0 4px">${esc(j.src)}</span></div>`).join('') : '<p class="mut">Chưa có công trình nhà nước nào. Vào tab Bộ ngành để ban hành chiến lược hoặc chọn việc Khổng Minh đề xuất.</p>'}</div>`;
+  return jobsCard;
+}
 function pMins() {
   const c = P, tot = E.MKEYS.reduce((s, k) => s + c.mins[k].budget, 0);
   const sug = W.sug.map(s => `<div class="card sug"><div class="mut" style="font-size:12px">${esc(s.who)}</div><div>${esc(s.text)}</div><div class="row" style="margin-top:6px"><button class="pri" data-a="sugy" data-id="${s.id}">Chấp nhận</button><button data-a="sugn" data-id="${s.id}">Bỏ qua</button></div></div>`).join('');
@@ -250,10 +257,7 @@ function pMins() {
   <div class="pv">Gợi ý (gửi Phó Tổng thống được nhiều việc một lúc, ví dụ "xây 2 trang trại và 1 chợ, nghiên cứu Đường sắt"): "xây 3 nhà máy" · "tăng ngân sách" · "đặt 20% ngân sách" · "dốc toàn lực" · "nghiên cứu Đường sắt" · "ký thương mại với Arnia" · "nghiên cứu Bom nguyên tử, chính xác" · "sản xuất 5 Tên lửa tầm xa" · "thử nghiệm Pháo binh" · "lập thành phố mới"</div></div>${mail ? '<h3>Hộp thư</h3>' + mail : ''}`;
   const vp = E.vpOf(c), rc = E.vpRec(c), bad = rc.given >= 3 && rc.fail / rc.given > .35;
   const vpCard = `<div class="card" style="${bad ? 'border:1px solid #ff6b6b' : ''}"><div class="row"><span style="font-size:24px">🧑‍💼</span><div class="sp"><b>Phó Tổng thống ${esc(vp.name)}</b> <span class="mut">· năng lực ${vp.skill}</span><div class="pv" style="margin:0">Mệnh lệnh của Chủ tịch là việc phải làm. Đã nhận ${rc.given} việc, làm được ${rc.done}, không làm được ${rc.fail}${rc.given ? ' (' + Math.round(rc.fail / rc.given * 100) + '% hỏng)' : ''}.${bad ? ' ⚠️ Làm việc kém, nên cân nhắc thay người.' : ''}</div></div>${fireAsk ? '<button class="pri" data-a="fireyes" style="background:#c0392b">Xác nhận sa thải</button><button data-a="fireno">Giữ lại</button>' : '<button data-a="fire">🔥 Sa thải</button>'}</div></div>`;
-  const jl = E.jobList(W, c).slice(0, 14), act = jl.filter(j => !j.done && !j.lost);
-  const jobsCard = `<div class="card"><b>📋 Tiến độ công việc đã giao</b> <span class="mut" style="font-size:12px">${act.length ? act.length + ' việc đang thi công, trung bình ' + Math.round(act.reduce((s, j) => s + j.pct, 0) / act.length) + '%' : 'không có việc đang làm'}</span>
-    ${jl.length ? jl.map(j => `<div class="row" style="flex-wrap:wrap;gap:4px"><span class="lbl" style="width:150px">${j.done ? '✅' : j.lost ? '❌' : '🏗️'} ${esc(j.name)} · ${esc(j.cn)}</span>${bar(j.pct, 100)}<span class="val" style="width:110px">${j.done ? 'xong ngày ' + j.done : j.lost ? 'đã hủy' : j.pct + '% · còn ' + j.left + 'd' + (j.crew ? ' 👷' + j.crew : '')}</span><span class="pv" style="width:100%;margin:0 0 4px">${esc(j.src)}</span></div>`).join('') : '<p class="mut">Chưa giao việc xây dựng nào. Hãy ghi chiến lược quốc gia hoặc chọn việc Khổng Minh đề xuất.</p>'}</div>`;
-  return `${vpCard}${pendCard}${jobsCard}${advMenu}${compose}<div class="card row"><label><input type="checkbox" data-a="auto" ${c.auto ? 'checked' : ''}> 🤖 Cố vấn tự điều hành (ngân sách, thuế, nhiệm vụ, nghiên cứu như một lãnh đạo AI)</label></div><h3>Góp ý từ các bộ</h3>${sug || '<p class="pv">Chưa có góp ý mới. Các bộ sẽ báo cáo hàng tháng.</p>'}
+  return `${vpCard}${pendCard}${advMenu}${compose}<div class="card row"><label><input type="checkbox" data-a="auto" ${c.auto ? 'checked' : ''}> 🤖 Cố vấn tự điều hành (ngân sách, thuế, nhiệm vụ, nghiên cứu như một lãnh đạo AI)</label></div><h3>Góp ý từ các bộ</h3>${sug || '<p class="pv">Chưa có góp ý mới. Các bộ sẽ báo cáo hàng tháng.</p>'}
   <h3>Phân bổ ngân sách</h3>
   <p class="pv" id="budsum">Đã chia <b>${Math.round(tot * 100)}%</b> nguồn thu thuế cho các bộ; phần còn lại vào ngân khố.</p>${ms}`;
 }

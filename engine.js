@@ -374,7 +374,7 @@ function stepCountry(W, c) {
     if (!t.q.length) continue;
     const rest = [];
     for (const q of t.q) {
-      if (q.fin <= W.day) { t.b[q.ty]++; if (q.id && c.jobs) { const jb = c.jobs.find(j => j.id === q.id); if (jb) jb.done = W.day; } if (isP(W, c) && ['factory', 'hospital', 'school', 'lab', 'infra', 'barracks'].includes(q.ty)) logEv(W, `${t.name}: hoàn thành ${B[q.ty].n}.`, c.id); }
+      if (q.fin <= W.day) { t.b[q.ty]++; if (q.id && c.jobs) { const ji = c.jobs.findIndex(j => j.id === q.id); if (ji >= 0) c.jobs.splice(ji, 1); } if (isP(W, c) && ['factory', 'hospital', 'school', 'lab', 'infra', 'barracks'].includes(q.ty)) logEv(W, `${t.name}: hoàn thành ${B[q.ty].n}.`, c.id); }
       else rest.push(q);
     }
     t.q = rest;
@@ -881,7 +881,7 @@ function orderBuild(W, c, t, ty) {
 }
 function orderBuildNow(W, c, t, ty) { URG = true; if (!SRC) SRC = 'Lệnh trực tiếp'; try { return orderBuild(W, c, t, ty); } finally { URG = false; SRC = ''; } }
 function jobList(W, c) {
-  return (c.jobs || []).slice().reverse().map(j => { const t = W.cities[j.cid], q = t && t.q.find(x => x.id === j.id); const tot = q ? Math.max(1, q.fin - q.from) : 1, left = q ? Math.max(0, q.fin - W.day) : 0; return { ...j, name: B[j.ty].n, pct: j.done ? 100 : q ? Math.round((tot - left) / tot * 100) : 100, left: Math.ceil(left), crew: q ? q.crew || 0 : 0, lost: !j.done && !q }; });
+  return (c.jobs || []).filter(j => !j.done).slice().reverse().map(j => { const t = W.cities[j.cid], q = t && t.q.find(x => x.id === j.id); const tot = q ? Math.max(1, q.fin - q.from) : 1, left = q ? Math.max(0, q.fin - W.day) : 0; return { ...j, name: B[j.ty].n, pct: j.done ? 100 : q ? Math.round((tot - left) / tot * 100) : 100, left: Math.ceil(left), crew: q ? q.crew || 0 : 0, lost: !q }; }).filter(j => !j.lost);
 }
 function setResearch(c, id) { if (TECH[id] && !c.tech.have[id] && TECH[id].req.every(q => c.tech.have[q])) { c.tech.cur = id; return 'ok'; } return 'Chưa đủ điều kiện.'; }
 
