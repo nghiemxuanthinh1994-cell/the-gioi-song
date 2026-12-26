@@ -775,6 +775,8 @@ function siteFor(W, c, ty) {
   const why = { stadium: 'đông dân nhất nên có nhiều khán giả và đường vào rộng', airport: 'nơi đông dân, nên tách khỏi thủ đô để thông thoáng và nối nhiều vùng', infra: 'nơi buôn bán sầm uất', house: 'nơi dân cư đang chật' }[ty] || 'nơi cần nhất';
   return { city, why };
 }
+const KEYB = ['infra', 'school', 'hospital', 'lab', 'barracks', 'stadium', 'airport'];
+function buildCost(W, c, ty) { const s = siteFor(W, c, ty); if (!s.city) return null; return { cost: Math.round(bcost(s.city, ty)), city: s.city, why: s.why && s.why[ty] || '' }; }
 function applyAct(W, c, a) {
   URG = true; try { return applyAct0(W, c, a); } finally { URG = false; }
 }
@@ -799,7 +801,7 @@ function setBudget(c, k, v) {
 }
 function doAdvice(W, c, i) {
   const L = vpAdvise(W, c, 'preview'), x = L[i]; if (!x) return 'Việc này không còn nữa.';
-  applyAct(W, c, x.act); (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: '💡 Giao việc: ' + x.text.split('. Đề xuất')[0], reply: 'Quân sư ' + vpOf(c).name + ': Tuân lệnh chủ công. Việc này là hỏa tốc, thần cho làm gấp, công trình xong nhanh gấp đôi.', ok: true }); if (c.mail.length > 30) c.mail.shift(); return 'ok';
+  applyAct(W, c, x.act); { const rc = vpRec(c); rc.given++; rc.done++; } (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: '💡 Giao việc: ' + x.text.split('. Đề xuất')[0], reply: 'Quân sư ' + vpOf(c).name + ': Tuân lệnh chủ công. Việc này là hỏa tốc, thần cho làm gấp, công trình xong nhanh gấp đôi.', ok: true }); if (c.mail.length > 30) c.mail.shift(); return 'ok';
 }
 function answerSug(W, id, yes) {
   const i = W.sug.findIndex(s => s.id === id); if (i < 0) return;
@@ -1142,6 +1144,15 @@ function decree0(W, c, mk, text, silent) {
 
 const VPN = ['Lê Minh Khang', 'Trần Bảo An', 'Nguyễn Thu Hà', 'Phạm Quốc Việt', 'Hoàng Mai Anh', 'Đặng Gia Huy'];
 const VPNAME = 'Gia Cát Lượng (Khổng Minh)';
+const VPALT = ['Tư Mã Ý (Trọng Đạt)', 'Chu Du (Công Cẩn)', 'Bàng Thống (Sĩ Nguyên)', 'Quách Gia (Phụng Hiếu)', 'Tuân Úc (Văn Nhược)', 'Lục Tốn (Bá Ngôn)', 'Pháp Chính (Hiếu Trực)', 'Giả Hủ (Văn Hòa)'];
+const vpRec = c => { const v = vpOf(c); return v.rec || (v.rec = { given: 0, done: 0, fail: 0, since: 0 }); };
+function fireVP(W, c) {   // sa thải Phó Tổng thống, bổ nhiệm người mới (kỹ năng ngẫu nhiên)
+  const old = vpOf(c), r = vpRec(c), pool = VPALT.filter(n => n !== old.name);
+  const nm = pool[Math.floor(R(W) * pool.length)], sk = Math.round(55 + R(W) * 35);
+  c.vp = { name: nm, skill: sk, rec: { given: 0, done: 0, fail: 0, since: W.day } };
+  (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: 'Sa thải Phó Tổng thống', reply: `Chủ tịch đã sa thải ${old.name} (đã giao ${r.given} việc, làm được ${r.done}, không làm được ${r.fail}). Bổ nhiệm ${nm}, năng lực ${sk}.`, ok: true });
+  logEv(W, `🔥 Sa thải ${old.name}. ${nm} nhậm chức Phó Tổng thống (năng lực ${sk}).`, c.id, isP(W, c)); return 'ok';
+}
 const vpOf = c => { if (!c.vp) c.vp = { name: VPNAME, skill: 70 }; else if (VPN.includes(c.vp.name)) c.vp.name = VPNAME; return c.vp; };
 const MKW = { nong: /nong nghiep/, congthuong: /cong thuong/, giaoduc: /giao duc/, yte: /\by te\b/, xaydung: /xay dung|giao thong/, quocphong: /quoc phong|quan doi/, khoahoc: /khoa hoc/, ngoaigiao: /ngoai giao/ };
 function routeClause(t, last) {
@@ -1207,7 +1218,7 @@ function vpAdvise(W, c, topic) {
   const A1 = A(c);
   if (T.L >= 1 && !A1.prog && threat.length) { const wpn = WEAPONS.filter(w => !A1.have[w.id] && wOK(c, w) && !w.needMt && !w.shield && w.tier >= 2).sort((x, y) => x.tier - y.tier)[0]; if (wpn) add(6, `Có nước láng giềng nguy hiểm. Đề xuất nghiên cứu vũ khí "${wpn.n}" (chi ${wpn.rd}).`, { t: 'rd', id: wpn.id, d: 'acc' }); }
   if (partners(c) < maxPartners(c)) { const o = W.countries.find(x => !x.dead && x.id !== c.id && !c.trade[x.id] && !atWar(W, c.id, x.id) && (c.rel[x.id] || 0) >= 0 && partners(x) < maxPartners(x)); if (o) add(5, `Còn chỗ cho thêm đối tác thương mại. Đề xuất ký hiệp định thương mại với ${o.name}.`, { t: 'trade', o: o.id }); }
-  if (c.treasury > 4000 && L.length < 3) add(4, `Ngân khố đang dư ${money(c.treasury)} mà chưa dùng. Đề xuất dốc toàn lực cho Bộ Xây dựng để mở rộng nhanh.`, { t: 'prio', m: 'xaydung', v: 3 });
+  if (c.treasury > 4000 && L.length < 3) add(4, `Ngân khố đang dư ${money(c.treasury)} mà chưa dùng. Hãy chọn công trình trọng yếu dưới đây (giá từng loại, tự chọn thành phố hợp lý) để phát triển toàn diện.`, { t: 'menu' });
   if (c.treasury < 100 && c.tax.corp < .3) add(7, `Ngân khố chỉ còn ${money(c.treasury)}. Đề xuất tăng thuế doanh nghiệp thêm 3%.`, { t: 'tax', k: 'corp', d: .03 });
   L.sort((x, y) => y.score - x.score); if (topic === 'preview') return L.slice(0, 8);
   const top = L.filter(x => !topic || topic === 'all' || x.topic === topic).slice(0, 5);
@@ -1231,7 +1242,7 @@ function quote(W, c, mk, text) {
   return { text: text2, spent, ok: r.ok && !bad, t0 };
 }
 function decreeVP(W, c, text) {
-  const v = vpOf(c), parts = String(text).split(/[.;\n]+|,\s+|\s+và\s+|\s+rồi\s+|\s+sau đó\s+/i).map(s => s.trim()).filter(Boolean);
+  const v = vpOf(c), parts = String(text).split(/[.;\n]+|,\s+|\s+(?:và|va)\s+|\s+(?:rồi|roi)\s+|\s+(?:sau đó|sau do)\s+/i).map(s => s.trim()).filter(Boolean);
   const lines = []; let last = null, lastVerb = '', okN = 0, tot = 0, esc2 = 0;
   for (let p of parts) {
     let t = norm(p); const verb = (t.match(/^(xay|khoi cong|lap|nghien cuu|san xuat|che tao|thu nghiem|ky|tang|dat)\b/) || [])[1];
@@ -1243,6 +1254,7 @@ function decreeVP(W, c, text) {
     lines.push(`• ${MINS[mk].n}: ${body.trim()}`);
     if (r.fail && r.fail.length) { const ask = escalate(W, c, mk, p, r.fail); if (ask.length) { esc2 += ask.length; lines.push('   ↳ Tôi xin bàn trực tiếp với Chủ tịch (xem mục Góp ý bên dưới).'); } }
   }
+  { const rc = vpRec(c); rc.given += tot; rc.done += okN; rc.fail += tot - okN; }
   const reply = `Phó Tổng thống ${v.name}: Tôi đã chuyển ${tot} việc tới các bộ, ${okN} việc đã được thực hiện${esc2 ? `, ${esc2} việc cần xin ý kiến Chủ tịch` : ''}.\n${lines.join('\n')}`;
   (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text, reply, ok: okN > 0 }); if (c.mail.length > 30) c.mail.shift();
   return { ok: okN > 0, reply };
@@ -1294,7 +1306,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  fireVP, vpRec, VPALT, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
