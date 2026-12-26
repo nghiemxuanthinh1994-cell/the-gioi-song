@@ -1062,7 +1062,7 @@ const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|
 const OWN = { nong: ['farm'], congthuong: ['mine', 'factory', 'market'], giaoduc: ['school'], yte: ['hospital'], xaydung: ['house', 'infra', 'stadium', 'airport'], quocphong: ['barracks', 'arsenal', 'range', 'matlab'], khoahoc: ['lab'], ngoaigiao: [] };
 const DOMAIN = { nong: 'nông nghiệp', congthuong: 'công thương', giaoduc: 'giáo dục', yte: 'y tế', xaydung: 'xây dựng', quocphong: 'quốc phòng', khoahoc: 'khoa học', ngoaigiao: 'ngoại giao' };
 function decree(W, c, mk, text, silent) {
-  URG = true; SRC = 'Công văn: ' + String(text).slice(0, 40); try { return decree0(W, c, mk, text, silent); } finally { URG = false; SRC = ''; }
+  URG = true; SRC = 'Chiến lược: ' + String(text).slice(0, 40); try { return decree0(W, c, mk, text, silent); } finally { URG = false; SRC = ''; }
 }
 function decree0(W, c, mk, text, silent) {
   if (mk === 'vp') return decreeVP(W, c, text);
@@ -1236,7 +1236,7 @@ function quote(W, c, mk, text) {
   const spent = Math.max(0, Math.round(t0 - cc.treasury)), L = Object.keys(items).map(k => `• Xây ${items[k]} ${k} (quy mô ${items[k]} công trình)`);
   const body = String(r.reply).replace(/^(Phó Tổng thống|Bộ trưởng)[^:]*: /, '').split('\n').map(s => s.trim()).filter(Boolean);
   const bad = !r.ok || (r.fail && r.fail.length) || spent > t0;
-  const text2 = `Quân sư ${v.name}: Thần đã tính toán công văn này, xin chủ công xem:\n${L.length ? L.join('\n') + '\n' : ''}${body.map(s => (s.startsWith('•') ? s : '• ' + s)).join('\n')}\n` +
+  const text2 = `Quân sư ${v.name}: Thần đã tính toán chiến lược này, xin chủ công xem:\n${L.length ? L.join('\n') + '\n' : ''}${body.map(s => (s.startsWith('•') ? s : '• ' + s)).join('\n')}\n` +
     (spent > 0 ? `Tổng phí ngân khố: ${spent} (${Math.round(spent / Math.max(1, t0) * 100)}% ngân khố ${Math.round(t0)}), còn lại ${Math.round(t0 - spent)}.` : 'Việc này chưa tốn ngân khố ngay, chỉ đổi cách điều hành.') +
     (spent > t0 ? ' Ngân khố KHÔNG ĐỦ!' : '') + (bad ? '\nLưu ý: có việc chưa làm được như trên, xin cân nhắc trước khi duyệt.' : '\nViệc này giao hỏa tốc, công trình xong nhanh gấp đôi. Xin chủ công duyệt.');
   return { text: text2, spent, ok: r.ok && !bad, t0 };
