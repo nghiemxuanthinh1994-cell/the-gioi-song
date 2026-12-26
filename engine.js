@@ -295,10 +295,16 @@ function need(c, t, ty) {
 const noise = (W, c) => (100 - c.leader.iq) / 100 * 2.2 * R(W);
 
 let URG = false;
+let SRC = '';
 function startBuild(W, c, t, ty, pub, durMul) {
   if (URG) durMul = (durMul || 1) * 0.5;
   const dur = Math.max(2, Math.ceil(B[ty].dur / (1 + eff(c, 'build')) * (durMul || 1)));
-  t.q.push({ ty, fin: W.day + dur, pub: !!pub, from: W.day, urg: URG ? 1 : 0 });
+  const q = { ty, fin: W.day + dur, pub: !!pub, from: W.day, urg: URG ? 1 : 0 }; t.q.push(q);
+  if (pub) {   // sổ theo dõi công việc nhà nước đã giao
+    q.id = W.qid = (W.qid || 0) + 1; const js = c.jobs || (c.jobs = []);
+    js.push({ id: q.id, ty, cid: t.id, cn: t.name, from: W.day, src: SRC || (URG ? 'Lệnh trực tiếp' : 'Bộ tự khởi công'), done: 0 });
+    while (js.length > 40) { const i = js.findIndex(j => j.done); js.splice(i < 0 ? 0 : i, 1); }
+  }
 }
 
 function stepCountry(W, c) {
@@ -368,7 +374,7 @@ function stepCountry(W, c) {
     if (!t.q.length) continue;
     const rest = [];
     for (const q of t.q) {
-      if (q.fin <= W.day) { t.b[q.ty]++; if (isP(W, c) && ['factory', 'hospital', 'school', 'lab', 'infra', 'barracks'].includes(q.ty)) logEv(W, `${t.name}: hoàn thành ${B[q.ty].n}.`, c.id); }
+      if (q.fin <= W.day) { t.b[q.ty]++; if (q.id && c.jobs) { const jb = c.jobs.find(j => j.id === q.id); if (jb) jb.done = W.day; } if (isP(W, c) && ['factory', 'hospital', 'school', 'lab', 'infra', 'barracks'].includes(q.ty)) logEv(W, `${t.name}: hoàn thành ${B[q.ty].n}.`, c.id); }
       else rest.push(q);
     }
     t.q = rest;
@@ -871,7 +877,10 @@ function orderBuild(W, c, t, ty) {
   if (c.treasury < cost) return `Ngân khố không đủ ${cost}.`;
   c.treasury -= cost; startBuild(W, c, t, ty, true); return 'ok';
 }
-function orderBuildNow(W, c, t, ty) { URG = true; try { return orderBuild(W, c, t, ty); } finally { URG = false; } }
+function orderBuildNow(W, c, t, ty) { URG = true; if (!SRC) SRC = 'Lệnh trực tiếp'; try { return orderBuild(W, c, t, ty); } finally { URG = false; SRC = ''; } }
+function jobList(W, c) {
+  return (c.jobs || []).slice().reverse().map(j => { const t = W.cities[j.cid], q = t && t.q.find(x => x.id === j.id); const tot = q ? Math.max(1, q.fin - q.from) : 1, left = q ? Math.max(0, q.fin - W.day) : 0; return { ...j, name: B[j.ty].n, pct: j.done ? 100 : q ? Math.round((tot - left) / tot * 100) : 100, left: Math.ceil(left), crew: q ? q.crew || 0 : 0, lost: !j.done && !q }; });
+}
 function setResearch(c, id) { if (TECH[id] && !c.tech.have[id] && TECH[id].req.every(q => c.tech.have[q])) { c.tech.cur = id; return 'ok'; } return 'Chưa đủ điều kiện.'; }
 
 /* ───────── Vũ khí: công thức trừu tượng kiểu game, không phải kỹ thuật thật ───────── */
@@ -1051,7 +1060,7 @@ const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|
 const OWN = { nong: ['farm'], congthuong: ['mine', 'factory', 'market'], giaoduc: ['school'], yte: ['hospital'], xaydung: ['house', 'infra', 'stadium', 'airport'], quocphong: ['barracks', 'arsenal', 'range', 'matlab'], khoahoc: ['lab'], ngoaigiao: [] };
 const DOMAIN = { nong: 'nông nghiệp', congthuong: 'công thương', giaoduc: 'giáo dục', yte: 'y tế', xaydung: 'xây dựng', quocphong: 'quốc phòng', khoahoc: 'khoa học', ngoaigiao: 'ngoại giao' };
 function decree(W, c, mk, text, silent) {
-  URG = true; try { return decree0(W, c, mk, text, silent); } finally { URG = false; }
+  URG = true; SRC = 'Công văn: ' + String(text).slice(0, 40); try { return decree0(W, c, mk, text, silent); } finally { URG = false; SRC = ''; }
 }
 function decree0(W, c, mk, text, silent) {
   if (mk === 'vp') return decreeVP(W, c, text);
@@ -1285,7 +1294,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
   newWorld, stepDay, begin, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
-  addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
+  jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
