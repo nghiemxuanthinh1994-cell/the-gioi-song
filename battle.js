@@ -99,7 +99,7 @@ function btMake(key, w, h, sc, c, en, a, ea) {
     }
     return { side, T, ranged, st, tents, sd, n, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
   };
-  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], down: [], fx: [], t0: 0, kills: [0, 0] };
+  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], down: [], fx: [], t0: 0, kills: [0, 0], st2: [{ bomb: 0, msl: 0, down: 0 }, { bomb: 0, msl: 0, down: 0 }] };
 }
 
 function btStep(Bt, dt, t, sc, front, pa, pb) {
@@ -144,6 +144,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
       const n = a[k] || 0; if (n <= 0) continue;
       S.cdw[k] = (S.cdw[k] == null ? Math.random() * gap : S.cdw[k]) - dt;
       if (S.cdw[k] > 0) continue; S.cdw[k] = Math.max(.8, gap - Math.log2(n + 1) * .5) * (.7 + Math.random() * .6);
+      const si = S === Bt.A ? 0 : 1; if (kind === 'bomb') Bt.st2[si].bomb++; if (kind === 'missile') Bt.st2[si].msl++;
       const dmg = dmg0 * (.8 + Math.random() * .5) * (1 + Math.log2(n + 1) * .12), side = S.side, w = Bt.w, h = Bt.h;
       // đích: công trình còn sống hoặc một nhóm lính
       const alive = E.st.filter(q => q.hp > 0), foes = E.sd.filter(o => o.st !== 'dead' && o.st !== 'sit'), onB = alive.length && Math.random() < .5;
@@ -151,7 +152,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
       const ox = k === 'jet' || k === 'air' || k === 'uav' ? (side > 0 ? -30 : w + 30) : S.base + side * (.07 + Math.random() * .06) * w, oy = k === 'jet' || k === 'air' ? h * .12 : k === 'uav' ? h * .2 : k === 'msl' ? h * .8 : h * (.55 + Math.random() * .3);
       const dist = Math.hypot(tx - ox, ty - oy), dur = k === 'laser' ? .18 : k === 'tankshell' ? Math.max(.25, dist / 900) : k === 'missile' ? Math.max(.7, dist / 420) : k === 'bomb' ? 1.0 : Math.max(.7, dist / 520);
       Bt.proj.push({ kind, x0: ox, y0: oy, x1: tx, y1: ty, t0: t, dur, dmg, tq, side, arc: kind === 'shell' ? dist * .28 : kind === 'missile' ? h * .55 : 0 });
-      if (kind === 'bomb' && Math.random() < .3) { Bt.proj.pop(); Bt.down.push({ x: side > 0 ? w * (.35 + Math.random() * .3) : w * (.35 + Math.random() * .3), y: h * .12, vx: side > 0 ? 70 : -70, vy: 20, t0: t, side, rot: 0 }); Bt.fx.push({ k: 'blast', x: side > 0 ? w * .5 : w * .5, y: h * .1, t0: t, R: 26 * sc }); }
+      if (kind === 'bomb' && Math.random() < .3) { Bt.proj.pop(); Bt.st2[S === Bt.A ? 0 : 1].down++; Bt.down.push({ x: side > 0 ? w * (.35 + Math.random() * .3) : w * (.35 + Math.random() * .3), y: h * .12, vx: side > 0 ? 70 : -70, vy: 20, t0: t, side, rot: 0 }); Bt.fx.push({ k: 'blast', x: side > 0 ? w * .5 : w * .5, y: h * .1, t0: t, R: 26 * sc }); }
       if (kind === 'shell' || kind === 'tankshell') Bt.fx.push({ k: 'muzzle', x: ox, y: oy - 6, t0: t });
     }
   }
@@ -226,5 +227,7 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
   const ca = cnt(Bt.A), cb = cnt(Bt.B);
   ctx.font = `${11 * sc}px "Segoe UI"`; ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 3;
   const la = `Ta: ${ca[0]} chiến đấu · ${ca[1]} bị thương · ${Bt.kills[0]} tử trận`, lb = `${en.name}: ${cb[0]} chiến đấu · ${cb[1]} bị thương · ${Bt.kills[1]} tử trận`;
+  const ar = (S, i) => { const q = S.army || {}; return `✈ ${(q.jet || 0) + (q.air || 0)} máy bay (${Bt.st2[i].bomb} lượt ném bom, ${Bt.st2[i].down} bị bắn rơi) · 🚀 ${q.msl || 0} tên lửa (${Bt.st2[i].msl} đã phóng) · UAV ${q.uav || 0}`; };
+  const la2 = ar(Bt.A, 0), lb2 = ar(Bt.B, 1); ctx.font = `${10 * sc}px "Segoe UI"`; ctx.textAlign = 'left'; ctx.strokeText(la2, 14, h - 24); ctx.fillText(la2, 14, h - 24); ctx.textAlign = 'right'; ctx.strokeText(lb2, w - 14, h - 24); ctx.fillText(lb2, w - 14, h - 24); ctx.font = `${11 * sc}px "Segoe UI"`; ctx.textAlign = 'left';
   ctx.strokeText(la, 14, h - 10); ctx.fillText(la, 14, h - 10); ctx.textAlign = 'right'; ctx.strokeText(lb, w - 14, h - 10); ctx.fillText(lb, w - 14, h - 10); ctx.textAlign = 'left';
 }
