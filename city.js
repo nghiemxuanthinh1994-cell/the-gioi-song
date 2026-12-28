@@ -262,14 +262,23 @@ function stepVehicles(city, dt, rv, W) {
   let vs = vehMap[city.id]; if (!vs) vs = vehMap[city.id] = { cars: [], tram: null, key: '' };
   const inf = city.b.infra || 0, want = inf < 2 ? 0 : Math.min(26, 2 + Math.floor(inf * 1.5) + Math.floor(Math.sqrt(city.pop) / 4)), lat = []; for (let v = 3; v < CN - 2; v += 5) lat.push(v);
   const lanes = lat.filter(v => Math.abs(v - CC) <= rv - .5);
-  while (vs.cars.length < want && lanes.length) { const k = vs.cars.length, ax = k % 2, lane = lanes[Math.floor(hr(k, city.id, 8) * lanes.length)]; vs.cars.push({ ax, lane, pos: CC - rv + hr(k, 4, 4) * rv * 2, dir: hr(k, 5, 5) < .5 ? 1 : -1, sp: 1.6 + hr(k, 6, 6) * 1.6, col: ['#d8453b', '#3b82d8', '#e8c13a', '#e8e8ea', '#2a2f3c', '#4fb46a'][k % 6], truck: hr(k, 7, 7) < .2 && (city.b.factory || 0) > 0, off: hr(k, 9, 9) < .5 ? -.18 : .18 }); }
+  while (vs.cars.length < want && lanes.length) { const k = vs.cars.length, ax = k % 2, lane = lanes[Math.floor(hr(k, city.id, 8) * lanes.length)]; vs.cars.push({ ax, lane, pos: CC - rv + hr(k, 4, 4) * rv * 2, dir: hr(k, 5, 5) < .5 ? 1 : -1, sp: 1.6 + hr(k, 6, 6) * 1.6, kind: ['do', 'xanh', 'taxi'][k % 3], col: ['#d8453b', '#3b82d8', '#e8c13a', '#e8e8ea', '#2a2f3c', '#4fb46a'][k % 6], truck: hr(k, 7, 7) < .2 && (city.b.factory || 0) > 0, off: hr(k, 9, 9) < .5 ? -.18 : .18 }); }
   while (vs.cars.length > want) vs.cars.pop();
   const lo = CC - rv - 1, hi = CC + rv + 1;
   for (const c of vs.cars) { c.pos += c.dir * c.sp * dt * (W.speed > 30 ? 3 : 1); if (c.pos > hi) c.pos = lo; if (c.pos < lo) c.pos = hi; }
   // tàu điện: có khi hạ tầng đủ cao, chạy hai chiều trên đường ngang gần trung tâm
   if (inf >= 5 && lanes.length) { const ln = lanes.reduce((p, q) => Math.abs(q - CC) < Math.abs(p - CC) ? q : p, lanes[0]); if (!vs.tram) vs.tram = { lane: ln + 1, pos: lo, dir: 1, n: inf >= 12 ? 4 : 3 }; const tr = vs.tram; tr.n = inf >= 12 ? 4 : 3; tr.pos += tr.dir * 2.2 * dt * (W.speed > 30 ? 3 : 1); if (tr.pos > hi + tr.n) tr.dir = -1; if (tr.pos < lo - tr.n) tr.dir = 1; } else vs.tram = null;
 }
+const CARIMG = {}; if (typeof Image !== 'undefined') for (const n of ['do', 'xanh', 'taxi', 'tai']) for (const v of ['a', 'b']) { const im = new Image(); im.onload = () => { CARIMG[n + v] = im; }; im.src = 'sprites/xe-' + n + '-' + v + '.png?v=1'; }
 function drawCar(ctx, c, t) {
+  const kind = c.truck ? 'tai' : c.kind;
+  // trục x: dir+ = xuống-phải (a), dir- = lên-trái (b lật); trục y: dir+ = xuống-trái (a lật), dir- = lên-phải (b)
+  const vf = c.ax === 0 ? (c.dir > 0 ? ['a', 0] : ['b', 1]) : (c.dir > 0 ? ['a', 1] : ['b', 0]), im = CARIMG[kind + vf[0]];
+  if (im) {
+    const gx = c.ax === 0 ? c.pos : c.lane + c.off, gy = c.ax === 0 ? c.lane + c.off : c.pos, p = isoP(gx + .5, gy + .5), wd = c.truck ? 30 : 24, hg = im.naturalHeight * wd / im.naturalWidth;
+    ctx.fillStyle = '#0005'; ctx.beginPath(); ctx.ellipse(p[0], p[1], wd * .38, wd * .16, 0, 0, 7); ctx.fill();
+    ctx.save(); ctx.translate(p[0], p[1] + 2); if (vf[1]) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg + 3, wd, hg); ctx.restore(); return;
+  }
   const gx = c.ax === 0 ? c.pos : c.lane + .5 + c.off - .5, gy = c.ax === 0 ? c.lane + .5 + c.off - .5 : c.pos, L = c.truck ? .62 : .42;
   const p = isoP(gx + .5, gy + .5); ctx.fillStyle = '#0005'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 6, 2.5, 0, 0, 7); ctx.fill();
   const body = c.truck ? '#c99a3a' : c.col;
@@ -408,7 +417,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   const war = W.wars.find(x => x.a === c.id || x.b === c.id), en = war ? W.countries[war.a === c.id ? war.b : war.a] : null;
   // nền
   const sky = ctx.createLinearGradient(0, 0, 0, h * .45); sky.addColorStop(0, '#2d4a6e'); sky.addColorStop(1, en ? '#a3735a' : '#c9b78a'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-  const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6);
+  const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6); if (en && typeof btGround === 'function') btGround(ctx, w, h, sc);
   ctx.fillStyle = '#4f5d3a'; ctx.beginPath(); ctx.moveTo(0, h * .4); for (let x = 0; x <= w; x += 30) ctx.lineTo(x, h * .4 - 14 - Math.sin(x * .02) * 10 - Math.sin(x * .05) * 5); ctx.lineTo(w, h * .4); ctx.fill();
   // doanh trại phía sau
   const nb = en ? 0 : Math.min(10, T.Ba + 1);
@@ -416,9 +425,9 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   // trạng thái chuyển động theo từng nước
   let S = armyState[c.id]; if (!S) S = armyState[c.id] = { adv: 0, last: t, shots: [] };
   const dt = Math.min(.1, Math.max(0, t - S.last)); S.last = t; S.eng = en ? Math.min(1, (S.eng || 0) + dt * .25) : 0;   // tiến vào mặt trận dần dần
-  const target = en ? .5 + Math.max(-.3, Math.min(.3, (war.a === c.id ? war.score : -war.score) * .08)) : 0; // đường tiến tới (tỉ lệ chiều rộng)
+  const bt0 = en && typeof BT !== 'undefined' ? BT[c.id + ':' + en.id] : null, kb = bt0 ? Math.max(-.2, Math.min(.2, (bt0.kills[1] - bt0.kills[0]) * .02)) : 0, target = en ? .5 + Math.max(-.5, Math.min(.5, (war.a === c.id ? war.score : -war.score) * .16 + kb)) : 0;   // thắng thì ép địch sát mép màn hình // đường tiến tới (tỉ lệ chiều rộng)
   S.adv += (target - S.adv) * Math.min(1, dt * .8);
-  const frontX = en ? w * (.12 + S.adv * .78) : 0;
+  const frontX = en ? w * (.04 + S.adv * .92) : 0;
   const seaOn = a.ship || a.sub || (en && (E.army(en).ship || E.army(en).sub));
   if (seaOn) { const sg = ctx.createLinearGradient(0, h * .8, 0, h); sg.addColorStop(0, '#2d6a8f'); sg.addColorStop(1, '#123a56'); ctx.fillStyle = sg; ctx.fillRect(0, h * .8, w, h * .2); ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 1.5; for (let i = 0; i < 14; i++) { const wx = ((i * 97 + t * 14) % (w + 60)) - 30, wy = h * (.82 + (i % 5) * .035); ctx.beginPath(); ctx.moveTo(wx, wy); ctx.quadraticCurveTo(wx + 8, wy - 3, wx + 16, wy); ctx.stroke(); } }
   const isNav = u => (u.ship + u.sub) > 0 && (u.ship + u.sub) * 2 >= (u.art + u.tank + u.cav + u.inf / 10);   // lực lượng chủ yếu là hải quân: đánh trên biển

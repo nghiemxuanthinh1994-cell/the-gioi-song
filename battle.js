@@ -3,11 +3,43 @@
    lính có súng nấp ở lều/công trình rồi bắn, đường đạn bay thấy được, trúng thì chết (nằm xuống) hoặc bị thương
    (lùi về ngồi dưỡng thương, có bệnh viện quân y thì hồi phục nhanh rồi quay lại). Xe, pháo, máy bay bắn phá công trình. */
 const BT = {};
+const LS = {}; if (typeof Image !== 'undefined') for (const n of ['ls-chay', 'ls-ban', 'ls-quy', 'ls-thuong', 'ls-chet', 'leu', 'leu-chihuy', 'y-te']) { const im = new Image(); im.onload = () => { LS[n] = im; }; im.src = 'sprites/' + n + '.png?v=1'; }
+const LSW = { 'ls-chay': 26, 'ls-ban': 32, 'ls-quy': 33, 'ls-thuong': 31, 'ls-chet': 37 };   // bề rộng vẽ (điểm ảnh) để các tư thế cùng tỉ lệ
+// nền đất chiến trường: đất bùn, cỏ úa, hố bom, vết bánh xe — vẽ một lần rồi dùng lại
+let GROUND = null;
+function btGround(ctx, w, h, sc) {
+  const top = Math.round(h * .4);
+  if (!GROUND || GROUND.w !== w || GROUND.h !== h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), R = (i, j) => { const x = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return x - Math.floor(x); };
+    const gr = g.createLinearGradient(0, top, 0, h); gr.addColorStop(0, '#7b7448'); gr.addColorStop(.5, '#6a5f3c'); gr.addColorStop(1, '#4f4430'); g.fillStyle = gr; g.fillRect(0, top, w, h - top);
+    for (let i = 0; i < w * (h - top) / 90; i++) { const x = R(i, 1) * w, y = top + R(i, 2) * (h - top), d = (y - top) / (h - top), v = R(i, 3), r = (1.5 + R(i, 4) * 4) * (.6 + d); g.fillStyle = v < .35 ? `rgba(40,30,15,${.12 + R(i, 5) * .15})` : v < .7 ? `rgba(120,140,60,${.1 + R(i, 5) * .14})` : `rgba(170,150,100,${.08 + R(i, 5) * .12})`; g.beginPath(); g.ellipse(x, y, r * 2.2, r, 0, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(30,22,12,.28)'; g.lineWidth = 3 * sc; for (let k = 0; k < 3; k++) { const y0 = top + (h - top) * (.3 + k * .28); for (const off of [0, 7 * sc]) { g.beginPath(); for (let x = 0; x <= w; x += 20) g.lineTo(x, y0 + off + Math.sin(x * .012 + k * 2) * 10 * sc); g.stroke(); } }   // vết bánh xe
+    for (let k = 0; k < 7; k++) { const x = R(k, 9) * w, y = top + (.25 + R(k, 8) * .7) * (h - top), r = (14 + R(k, 7) * 18) * sc; const cg = g.createRadialGradient(x, y, r * .2, x, y, r); cg.addColorStop(0, 'rgba(20,15,10,.7)'); cg.addColorStop(.7, 'rgba(45,35,20,.45)'); cg.addColorStop(1, 'rgba(45,35,20,0)'); g.fillStyle = cg; g.beginPath(); g.ellipse(x, y, r * 1.6, r * .6, 0, 0, 7); g.fill(); }   // hố bom
+    for (let k = 0; k < 90; k++) { const x = R(k, 21) * w, y = top + 6 + R(k, 22) * (h - top - 6), s2 = (3 + R(k, 23) * 5) * sc * (.6 + (y - top) / (h - top)); g.strokeStyle = `rgba(${90 + R(k, 24) * 40 | 0},${110 + R(k, 25) * 40 | 0},50,.8)`; g.lineWidth = 1; g.beginPath(); for (let q = -1; q <= 1; q++) { g.moveTo(x, y); g.lineTo(x + q * s2 * .5, y - s2); } g.stroke(); }   // cỏ
+    for (let k = 0; k < 40; k++) { const x = R(k, 31) * w, y = top + 8 + R(k, 32) * (h - top - 8), s2 = (2 + R(k, 33) * 4) * sc; g.fillStyle = '#8a8478'; g.beginPath(); g.ellipse(x, y, s2 * 1.3, s2, 0, 0, 7); g.fill(); g.fillStyle = '#b4ad9c'; g.fillRect(x - s2 * .6, y - s2 * .7, s2 * .8, s2 * .35); }   // đá
+    GROUND = { c, w, h };
+  }
+  ctx.drawImage(GROUND.c, 0, top, w, h - top, 0, top, w, h - top);
+}
 
 function btPx(ctx, x, y, col, w, h) { ctx.fillStyle = col; ctx.fillRect(Math.round(x), Math.round(y), w, h); }
 
 // vẽ một người lính bằng điểm ảnh; s.st: adv/fight/shoot/kneel/cover/retreat/sit/dead
 function btSoldier(ctx, s, t, col, sc) {
+  const key = s.st === 'dead' ? 'ls-chet' : s.st === 'sit' ? 'ls-thuong' : (s.st === 'kneel' || s.st === 'cover') && s.rng ? 'ls-quy' : s.rng && s.flash + .5 > t && s.st !== 'retreat' ? 'ls-ban' : 'ls-chay', im = LS[key];
+  if (im) {
+    const x = s.x, y = s.y, wd = LSW[key], hg = im.naturalHeight * wd / im.naturalWidth, face = s.st === 'retreat' ? -s.side : s.side;
+    let a = 1; if (s.st === 'dead') { a = Math.max(0, Math.min(1, 1 - (t - s.dieT - 9) / 5)); if (a <= 0) return; }
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x, y, wd * .3, wd * .1, 0, 0, 7); ctx.stroke();   // vòng màu phe dưới chân
+    const bob = (s.st === 'adv' || s.st === 'retreat' || s.st === 'fight') ? Math.abs(Math.sin(t * 10 + s.seed * 6)) * 1.8 : 0, lunge = s.st === 'fight' ? Math.sin(t * 12 + s.seed * 7) * 2 : 0;
+    ctx.save(); ctx.translate(x + lunge * s.side, y - bob); if (face < 0) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg + 2, wd, hg); ctx.restore();
+    if (s.st !== 'dead') { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x - 2.5, y - hg - 5 - bob); ctx.lineTo(x + 2.5, y - hg - 5 - bob); ctx.lineTo(x, y - hg - 1 - bob); ctx.fill(); }
+    if (s.st === 'retreat') { ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, y - hg - 10, 3, 1); ctx.fillStyle = '#d33'; ctx.fillRect(x, y - hg - 11, 1, 3); }
+    if (s.rng && s.flash > t) { ctx.fillStyle = 'rgba(255,225,130,.95)'; ctx.beginPath(); ctx.arc(x + s.side * wd * .62, y - hg * .62, 3.2, 0, 7); ctx.fill(); }
+    if (s.st === 'sit' && Math.sin(t * 2 + s.seed * 5) > .6) { ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(x + 6, y - hg - 4 - ((t * 8) % 4), 1, 1); }
+    ctx.globalAlpha = 1; return;
+  }
   const x = Math.round(s.x), y = Math.round(s.y), f = s.side > 0 ? 1 : -1, skin = s.skin;
   const dark = 'rgba(0,0,0,.28)';
   if (s.st === 'dead') {   // nằm dưới đất, mờ dần
@@ -60,14 +92,14 @@ function btMake(key, w, h, sc, c, en, a, ea) {
     for (let i = 0; i < houses; i++) st.push({ k: 'house', x: base + ax * (i % 2 ? .1 : .035) * w, y: up + (i * .11) * h * .9 + 18 * sc, hp: 100, h: 58 * sc, kind: 'home' });
     for (let i = 0; i < bars; i++) st.push({ k: 'barracks', x: base + ax * (.15 + i * .06) * w, y: up + (.1 + i * .22) * h + 10 * sc, hp: 100, h: 50 * sc, kind: 'bar' });
     if ((T.Mh || 0) > 0) st.push({ k: 'milhosp', x: base + ax * .03 * w, y: h * .86, hp: 100, h: 62 * sc, kind: 'hosp' });
-    const tents = []; for (let i = 0; i < 5; i++) tents.push({ x: base + ax * (.24 + (i % 2) * .035) * w, y: h * (.52 + i * .075), hp: 100, taken: 0 });
+    const tents = []; for (let i = 0; i < 5; i++) tents.push({ big: i === 2, x: base + ax * (.24 + (i % 2) * .035) * w, y: h * (.52 + i * .075), hp: 100, taken: 0 });
     for (let i = 0; i < n; i++) {
       const rg = ranged && (i % 5 !== 0 || n < 10), s = { id: i, side, x: base + ax * (.06 + Math.random() * .1) * w, y: h * (.5 + Math.random() * .38), hp: 100, st: 'adv', rng: rg, seed: Math.random(), skin: Math.random() < .5 ? '#f0c8a0' : '#c89468', hair: Math.random() < .5 ? '#2b1d12' : '#7a5230', cd: Math.random() * 2, cover: null, flash: 0, heal: 0, hurt: 0, dieT: 0, lastHit: 0 };
       sd.push(s);
     }
     return { side, T, ranged, st, tents, sd, n, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
   };
-  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], fx: [], t0: 0, kills: [0, 0] };
+  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], fx: [], t0: 0, kills: [0, 0] };
 }
 
 function btStep(Bt, dt, t, sc, front, pa, pb) {
@@ -85,7 +117,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
       if (!tg) { s.st = 'adv'; continue; }
       const dirx = Math.sign(tg.x - s.x) || s.side;
       if (s.rng) {
-        const rangeMax = 330 * sc, want = 210 * sc;
+        const rangeMax = 560 * sc, want = 420 * sc;
         if (s.cover) { const tx = s.cover.x + (s.id % 2 ? 8 : -8), ty = s.cover.y + 5, d = Math.hypot(tx - s.x, ty - s.y); if (d > 4) { s.st = 'adv'; const sp = 40 * sc * dt; s.x += (tx - s.x) / d * sp; s.y += (ty - s.y) / d * sp; } else s.st = 'cover'; }
         else if (td > want) { s.st = 'adv'; const sp = 34 * sc * dt; s.x += dirx * sp; s.y += (tg.y - s.y) * .01; } else s.st = 'kneel';
         s.cd -= dt;
@@ -104,10 +136,31 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
   // đường đạn bay tới đích, trúng thì tiêu diệt hoặc làm bị thương
   for (let i = Bt.shots.length - 1; i >= 0; i--) { const b = Bt.shots[i]; if (t - b.t0 >= b.dur) { if (b.tg && b.tg.st !== 'dead') { b.tg.hp -= b.dmg; b.tg.hurt = t; Bt.fx.push({ k: 'spark', x: b.x1, y: b.y1, t0: t }); btHit(Bt, b.tg, b.from === 0 ? Bt.B : Bt.A, b.from === 0 ? Bt.A : Bt.B, t); } else Bt.fx.push({ k: 'dust', x: b.x1, y: b.y1 + 8, t0: t }); Bt.shots.splice(i, 1); } }
   Bt.fx = Bt.fx.filter(f => t - f.t0 < 1.2);
-  // xe, pháo, máy bay bắn phá công trình đối phương
+  // vũ khí hạng nặng: mỗi loại bắn đạn riêng bay theo đường cong, nổ to nhỏ theo sát thương
+  const WPN = [['art', 'shell', 46, 3.4], ['tank', 'tankshell', 30, 2.6], ['msl', 'missile', 95, 6.5], ['jet', 'bomb', 62, 4.6], ['air', 'bomb', 48, 5.2], ['uav', 'laser', 26, 3.2]];
   for (const S of sides) {
-    const E = S === Bt.A ? Bt.B : Bt.A, a = S.army, heavy = (a.art || 0) + (a.tank || 0) * 1.2 + (a.jet || 0) + (a.air || 0) * .6 + (a.uav || 0) * .5 + (a.msl || 0);
-    if (heavy > 0) { S.nextArt -= dt; if (S.nextArt <= 0) { S.nextArt = Math.max(.9, 4.2 - Math.log2(heavy + 1) * .6) * (.7 + Math.random() * .6); const alive = E.st.filter(q => q.hp > 0); if (alive.length) { const q = alive[Math.floor(Math.random() * alive.length)]; q.hp -= 8 + Math.random() * 12; Bt.fx.push({ k: 'blast', x: q.x + (Math.random() - .5) * 20, y: q.y - 14, t0: t }); } } }
+    const E = S === Bt.A ? Bt.B : Bt.A, a = S.army; S.cdw = S.cdw || {};
+    for (const [k, kind, dmg0, gap] of WPN) {
+      const n = a[k] || 0; if (n <= 0) continue;
+      S.cdw[k] = (S.cdw[k] == null ? Math.random() * gap : S.cdw[k]) - dt;
+      if (S.cdw[k] > 0) continue; S.cdw[k] = Math.max(.8, gap - Math.log2(n + 1) * .5) * (.7 + Math.random() * .6);
+      const dmg = dmg0 * (.8 + Math.random() * .5) * (1 + Math.log2(n + 1) * .12), side = S.side, w = Bt.w, h = Bt.h;
+      // đích: công trình còn sống hoặc một nhóm lính
+      const alive = E.st.filter(q => q.hp > 0), foes = E.sd.filter(o => o.st !== 'dead' && o.st !== 'sit'), onB = alive.length && Math.random() < .5;
+      let tx, ty, tq = null; if (onB) { tq = alive[Math.floor(Math.random() * alive.length)]; tx = tq.x + (Math.random() - .5) * 20; ty = tq.y - 10; } else if (foes.length) { const f = foes[Math.floor(Math.random() * foes.length)]; tx = f.x + (Math.random() - .5) * 30; ty = f.y; } else continue;
+      const ox = k === 'jet' || k === 'air' || k === 'uav' ? (side > 0 ? -30 : w + 30) : S.base + side * (.07 + Math.random() * .06) * w, oy = k === 'jet' || k === 'air' ? h * .12 : k === 'uav' ? h * .2 : k === 'msl' ? h * .8 : h * (.55 + Math.random() * .3);
+      const dist = Math.hypot(tx - ox, ty - oy), dur = k === 'laser' ? .18 : k === 'tankshell' ? Math.max(.25, dist / 900) : k === 'missile' ? Math.max(.7, dist / 420) : k === 'bomb' ? 1.0 : Math.max(.7, dist / 520);
+      Bt.proj.push({ kind, x0: ox, y0: oy, x1: tx, y1: ty, t0: t, dur, dmg, tq, side, arc: kind === 'shell' ? dist * .28 : kind === 'missile' ? h * .55 : 0 });
+      if (kind === 'shell' || kind === 'tankshell') Bt.fx.push({ k: 'muzzle', x: ox, y: oy - 6, t0: t });
+    }
+  }
+  for (let i = Bt.proj.length - 1; i >= 0; i--) {
+    const p = Bt.proj[i]; if (t - p.t0 < p.dur) continue; Bt.proj.splice(i, 1);
+    const R = Math.min(70 * sc, (10 + p.dmg * .55) * sc), E = p.side > 0 ? Bt.B : Bt.A, SELF = p.side > 0 ? Bt.A : Bt.B;
+    Bt.fx.push({ k: 'blast', x: p.x1, y: p.y1, t0: t, R, big: p.dmg > 60 });
+    if (p.dmg > 40) Bt.fx.push({ k: 'dust', x: p.x1, y: p.y1 + 10, t0: t });
+    for (const q of E.st) if (q.hp > 0 && Math.hypot(q.x - p.x1, (q.y - 10 - p.y1) * 1.4) < R * 1.4) q.hp -= p.dmg * .55 * (1 - Math.hypot(q.x - p.x1, q.y - p.y1) / (R * 2.2));
+    for (const o of E.sd) { if (o.st === 'dead') continue; const d = Math.hypot(o.x - p.x1, (o.y - p.y1) * 1.5); if (d < R * 1.3) { o.hp -= p.dmg * (1 - d / (R * 1.3)) * 1.6; o.hurt = t; btHit(Bt, o, E, SELF, t); } }
   }
 }
 function btHit(Bt, tg, EN, SELF, t) {
@@ -125,14 +178,13 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
   const drawStruct = (S, flag) => {
     for (const q of S.st) {
       const modern = typeof MODERN !== 'undefined' && MODERN, k = q.k === 'house' && modern && BSPR.house2 ? 'house2' : q.k, im = BSPR[q.hp <= 0 ? 'ruin' : k];
-      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(q.x, q.y, q.h * .5, q.h * .16, 0, 0, 7); ctx.fill();
-      if (im) { const iw = im.naturalWidth * q.h / im.naturalHeight; ctx.drawImage(im, q.x - iw / 2, q.y - q.h, iw, q.h); } else { ctx.fillStyle = q.hp <= 0 ? '#444' : '#8a7a5a'; ctx.fillRect(q.x - q.h * .35, q.y - q.h * .6, q.h * .7, q.h * .6); }
+      if (im) { const iw = im.naturalWidth * q.h / im.naturalHeight; ctx.drawImage(im, q.x - iw / 2, q.y - q.h + q.h * .1, iw, q.h); } else { ctx.fillStyle = q.hp <= 0 ? '#444' : '#8a7a5a'; ctx.fillRect(q.x - q.h * .35, q.y - q.h * .6, q.h * .7, q.h * .6); }
       if (q.hp > 0 && q.hp < 100) { ctx.fillStyle = '#0008'; ctx.fillRect(q.x - 14, q.y - q.h - 6, 28, 3); ctx.fillStyle = q.hp > 40 ? '#4fd1a1' : '#ff6b6b'; ctx.fillRect(q.x - 14, q.y - q.h - 6, 28 * q.hp / 100, 3); }
       if (q.hp <= 0 || q.hp < 35) flamesAt(ctx, q.x, q.y - q.h * .3, t + q.x, q.hp <= 0, q.x);
       if (q.hp > 0 && (q.kind === 'bar' || q.kind === 'hosp')) { ctx.fillStyle = '#6b6f7a'; ctx.fillRect(q.x - .5, q.y - q.h - 14, 1, 12); ctx.fillStyle = flag; ctx.beginPath(); ctx.moveTo(q.x + .5, q.y - q.h - 14); ctx.lineTo(q.x + 9 + Math.sin(t * 3 + q.x) * 1.2, q.y - q.h - 11); ctx.lineTo(q.x + .5, q.y - q.h - 8); ctx.fill(); }
     }
     for (const tn of S.tents) {   // lều che chắn cho lính có súng
-      const s = 15 * sc; ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(tn.x, tn.y, s * 1.1, s * .3, 0, 0, 7); ctx.fill();
+      const s = 15 * sc; const tim = LS[tn.big ? 'leu-chihuy' : 'leu']; if (tim) { const tw = (tn.big ? 64 : 54) * sc, th = tim.naturalHeight * tw / tim.naturalWidth; ctx.drawImage(tim, tn.x - tw / 2, tn.y - th + th * .08, tw, th); ctx.strokeStyle = flag; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(tn.x, tn.y, tw * .36, tw * .08, 0, 0, 7); ctx.stroke(); continue; }
       ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(tn.x - s, tn.y); ctx.lineTo(tn.x, tn.y - s * 1.1); ctx.lineTo(tn.x + s, tn.y); ctx.fill(); ctx.fillStyle = '#3b3322'; ctx.beginPath(); ctx.moveTo(tn.x - s * .22, tn.y); ctx.lineTo(tn.x, tn.y - s * .55); ctx.lineTo(tn.x + s * .22, tn.y); ctx.fill();
       ctx.strokeStyle = flag; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tn.x - s, tn.y); ctx.lineTo(tn.x, tn.y - s * 1.1); ctx.lineTo(tn.x + s, tn.y); ctx.stroke();
     }
@@ -140,10 +192,24 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
   drawStruct(Bt.A, flagA); drawStruct(Bt.B, flagB);
   // lính xếp theo chiều sâu để người ở sau bị che
   const all = [...Bt.A.sd.map(s => [s, flagA]), ...Bt.B.sd.map(s => [s, flagB])].sort((p, q) => (p[0].st === 'dead' ? -1 : 0) - (q[0].st === 'dead' ? -1 : 0) || p[0].y - q[0].y);
-  const kz = Math.max(1.3, 1.6 * sc); for (const [s, col] of all) { ctx.save(); ctx.translate(s.x, s.y); ctx.scale(kz, kz); ctx.translate(-s.x, -s.y); btSoldier(ctx, s, t, col, sc); ctx.restore(); }
+  const kz = LS['ls-chay'] ? Math.max(1, sc) : Math.max(1.3, 1.6 * sc); for (const [s, col] of all) { ctx.save(); ctx.translate(s.x, s.y); ctx.scale(kz, kz); ctx.translate(-s.x, -s.y); btSoldier(ctx, s, t, col, sc); ctx.restore(); }
   // đường đạn: vệt sáng bay từ nòng súng tới mục tiêu
   for (const b of Bt.shots) { const u = Math.min(1, (t - b.t0) / b.dur), x = b.x0 + (b.x1 - b.x0) * u, y = b.y0 + (b.y1 - b.y0) * u, x2 = b.x0 + (b.x1 - b.x0) * Math.max(0, u - .22), y2 = b.y0 + (b.y1 - b.y0) * Math.max(0, u - .22); ctx.strokeStyle = 'rgba(255,230,140,.95)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x, y); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, y - 1, 2, 2); }
-  for (const f of Bt.fx) { const u = (t - f.t0) / 1.2; if (f.k === 'blast') blast(ctx, f.x, f.y, Math.min(1, u * 1.6), 30 * sc); else if (f.k === 'spark') { ctx.fillStyle = `rgba(255,${180 + 60 * u | 0},90,${1 - u * 2.2})`; for (let i = 0; i < 5; i++) ctx.fillRect(f.x + (hr(i, f.t0 * 9, 1) - .5) * 14 * u * 3, f.y + (hr(i, f.t0 * 9, 2) - .5) * 14 * u * 3 - u * 6, 2, 2); } else if (f.k === 'dust') { ctx.fillStyle = `rgba(190,170,130,${.5 - u * .6})`; ctx.beginPath(); ctx.arc(f.x, f.y - u * 6, 3 + u * 6, 0, 7); ctx.fill(); } else if (f.k === 'blood' && u < .5) { ctx.fillStyle = `rgba(180,30,40,${.6 - u})`; ctx.fillRect(f.x - 1, f.y - u * 8, 2, 2); } }
+  for (const p of Bt.proj) {
+    const u = Math.min(1, (t - p.t0) / p.dur), x = p.x0 + (p.x1 - p.x0) * u, y = p.y0 + (p.y1 - p.y0) * u - Math.sin(u * Math.PI) * p.arc;
+    const bx = p.x0 + (p.x1 - p.x0) * Math.max(0, u - .12), by = p.y0 + (p.y1 - p.y0) * Math.max(0, u - .12) - Math.sin(Math.max(0, u - .12) * Math.PI) * p.arc;
+    if (p.kind === 'laser') { ctx.strokeStyle = 'rgba(255,70,70,.95)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x0, p.y0); ctx.lineTo(x, y); ctx.stroke(); }
+    else if (p.kind === 'bomb') {   // máy bay lướt ngang, thả bom rơi xuống
+      const jx = p.x0 + (p.x1 - p.x0) * u / .55, jy = p.y0; ctx.fillStyle = '#9aa3b2'; ctx.fillRect(jx - 12, jy - 3, 24, 5); ctx.fillRect(jx - 4, jy - 8, 8, 14); ctx.fillStyle = '#4a5160'; ctx.fillRect(jx + (p.x1 > p.x0 ? 6 : -10), jy - 2, 4, 2);
+      if (u > .55) { const f2 = (u - .55) / .45, by2 = p.y0 + (p.y1 - p.y0) * f2 * f2; ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.x1, p.y0); ctx.lineTo(p.x1, by2); ctx.stroke();
+      ctx.fillStyle = '#222'; ctx.fillRect(p.x1 - 2, by2 - 3, 4, 7); ctx.fillStyle = '#d33'; ctx.fillRect(p.x1 - 2, by2 + 2, 4, 2); }
+    } else {
+      const tr = p.kind === 'missile' ? 'rgba(255,255,255,.7)' : 'rgba(255,210,120,.85)'; ctx.strokeStyle = tr; ctx.lineWidth = p.kind === 'missile' ? 3 : 2; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(x, y); ctx.stroke();
+      ctx.fillStyle = p.kind === 'missile' ? '#e8e8ea' : '#2a2a2a'; ctx.beginPath(); ctx.arc(x, y, p.kind === 'missile' ? 3 : 2.5, 0, 7); ctx.fill();
+      if (p.kind === 'missile') { ctx.fillStyle = 'rgba(255,150,60,.9)'; ctx.beginPath(); ctx.arc(bx, by, 3, 0, 7); ctx.fill(); }
+    }
+  }
+  for (const f of Bt.fx) { const u = (t - f.t0) / 1.2; if (f.k === 'blast') { const R = f.R || 30 * sc; blast(ctx, f.x, f.y, Math.min(1, u * 1.6), R); if (u < .25) { ctx.fillStyle = `rgba(255,240,200,${.7 - u * 2.8})`; ctx.beginPath(); ctx.arc(f.x, f.y, R * (.5 + u * 3), 0, 7); ctx.fill(); } if (f.big && u < .5) { ctx.strokeStyle = `rgba(255,255,255,${.6 - u * 1.2})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(f.x, f.y, R * (.6 + u * 4), 0, 7); ctx.stroke(); } } else if (f.k === 'muzzle') { ctx.fillStyle = `rgba(255,220,120,${.9 - u * 4})`; ctx.beginPath(); ctx.arc(f.x, f.y, Math.max(.1, 7 * sc * (1 - u * 2)), 0, 7); ctx.fill(); } else if (f.k === 'spark') { ctx.fillStyle = `rgba(255,${180 + 60 * u | 0},90,${1 - u * 2.2})`; for (let i = 0; i < 5; i++) ctx.fillRect(f.x + (hr(i, f.t0 * 9, 1) - .5) * 14 * u * 3, f.y + (hr(i, f.t0 * 9, 2) - .5) * 14 * u * 3 - u * 6, 2, 2); } else if (f.k === 'dust') { ctx.fillStyle = `rgba(190,170,130,${.5 - u * .6})`; ctx.beginPath(); ctx.arc(f.x, f.y - u * 6, 3 + u * 6, 0, 7); ctx.fill(); } else if (f.k === 'blood' && u < .5) { ctx.fillStyle = `rgba(180,30,40,${.6 - u})`; ctx.fillRect(f.x - 1, f.y - u * 8, 2, 2); } }
   // bảng thống kê chiến trường
   const cnt = (S) => { let al = 0, wd = 0, dd = 0; for (const s of S.sd) { if (s.st === 'dead') dd++; else if (s.st === 'sit' || s.st === 'retreat') wd++; else al++; } return [al, wd, dd]; };
   const ca = cnt(Bt.A), cb = cnt(Bt.B);
