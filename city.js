@@ -440,7 +440,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
     }
     for (const L of armyLayout(units, w, sc)) {
       if (nav && ['inf', 'cav', 'art', 'tank'].includes(L.k)) continue;
-      if (en && (L.k === 'inf' || L.k === 'cav')) continue;   // bộ binh do chiến trường vẽ riêng từng người
+      if (en && (L.k === 'inf' || L.k === 'cav' || L.k === 'jet')) continue;   // máy bay do chiến trường vẽ để bay và thả bom đúng phía địch   // bộ binh do chiến trường vẽ riêng từng người
       const def = SPRITE_DEF[L.k], hh = (def.h * sc) * (L.k === 'air' ? 1.1 : 1);
       for (let i = 0; i < L.n; i++) {
         const row = i % 3, col2 = Math.floor(i / 3), seed = i * 1.7 + L.k.length;

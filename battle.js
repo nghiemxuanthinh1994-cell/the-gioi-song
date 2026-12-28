@@ -3,7 +3,7 @@
    lính có súng nấp ở lều/công trình rồi bắn, đường đạn bay thấy được, trúng thì chết (nằm xuống) hoặc bị thương
    (lùi về ngồi dưỡng thương, có bệnh viện quân y thì hồi phục nhanh rồi quay lại). Xe, pháo, máy bay bắn phá công trình. */
 const BT = {};
-const LS = {}; if (typeof Image !== 'undefined') for (const n of ['ls-chay', 'ls-ban', 'ls-quy', 'ls-thuong', 'ls-chet', 'leu', 'leu-chihuy', 'y-te']) { const im = new Image(); im.onload = () => { LS[n] = im; }; im.src = 'sprites/' + n + '.png?v=1'; }
+const LS = {}; if (typeof Image !== 'undefined') for (const n of ['ls-chay', 'ls-ban', 'ls-quy', 'ls-thuong', 'ls-chet', 'leu', 'leu-chihuy', 'y-te', 'ls-sung-1', 'ls-sung-2', 'ls-sung-3', 'ls-sung-4', 'ls-gay-1', 'ls-gay-2', 'ls-gay-3', 'ls-gay-4']) { const im = new Image(); im.onload = () => { LS[n] = im; }; im.src = 'sprites/' + n + '.png?v=1'; }
 const LSW = { 'ls-chay': 26, 'ls-ban': 32, 'ls-quy': 33, 'ls-thuong': 31, 'ls-chet': 37 };   // bề rộng vẽ (điểm ảnh) để các tư thế cùng tỉ lệ
 // nền đất chiến trường: đất bùn, cỏ úa, hố bom, vết bánh xe — vẽ một lần rồi dùng lại
 let GROUND = null;
@@ -26,9 +26,9 @@ function btPx(ctx, x, y, col, w, h) { ctx.fillStyle = col; ctx.fillRect(Math.rou
 
 // vẽ một người lính bằng điểm ảnh; s.st: adv/fight/shoot/kneel/cover/retreat/sit/dead
 function btSoldier(ctx, s, t, col, sc) {
-  const key = s.st === 'dead' ? 'ls-chet' : s.st === 'sit' ? 'ls-thuong' : (s.st === 'kneel' || s.st === 'cover') && s.rng ? 'ls-quy' : s.rng && s.flash + .5 > t && s.st !== 'retreat' ? 'ls-ban' : 'ls-chay', im = LS[key];
+  const key = s.st === 'dead' ? 'ls-chet' : s.st === 'sit' ? 'ls-thuong' : (s.st === 'kneel' || s.st === 'cover') && s.rng ? 'ls-quy' : s.rng && s.flash + .5 > t && s.st !== 'retreat' ? 'ls-ban' : 'ls-chay', run = (key === 'ls-chay' || key === 'ls-ban') && (s.st === 'adv' || s.st === 'retreat' || s.st === 'fight') && LS['ls-sung-1'] && LS['ls-gay-1'], fk = run ? 'ls-' + (s.rng && s.st !== 'fight' ? 'sung' : 'gay') + '-' + (1 + Math.floor(t * 9 + s.seed * 4) % 4) : key, im = LS[fk];
   if (im) {
-    const x = s.x, y = s.y, wd = LSW[key], hg = im.naturalHeight * wd / im.naturalWidth, face = s.st === 'retreat' ? -s.side : s.side;
+    const x = s.x, y = s.y, wd = run ? im.naturalWidth * 34 / im.naturalHeight : LSW[key], hg = im.naturalHeight * wd / im.naturalWidth, face = s.st === 'retreat' ? -s.side : s.side;
     let a = 1; if (s.st === 'dead') { a = Math.max(0, Math.min(1, 1 - (t - s.dieT - 9) / 5)); if (a <= 0) return; }
     ctx.globalAlpha = a;
     ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x, y, wd * .3, wd * .1, 0, 0, 7); ctx.stroke();   // vòng màu phe dưới chân
@@ -99,7 +99,7 @@ function btMake(key, w, h, sc, c, en, a, ea) {
     }
     return { side, T, ranged, st, tents, sd, n, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
   };
-  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], fx: [], t0: 0, kills: [0, 0] };
+  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], down: [], fx: [], t0: 0, kills: [0, 0] };
 }
 
 function btStep(Bt, dt, t, sc, front, pa, pb) {
@@ -151,8 +151,14 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
       const ox = k === 'jet' || k === 'air' || k === 'uav' ? (side > 0 ? -30 : w + 30) : S.base + side * (.07 + Math.random() * .06) * w, oy = k === 'jet' || k === 'air' ? h * .12 : k === 'uav' ? h * .2 : k === 'msl' ? h * .8 : h * (.55 + Math.random() * .3);
       const dist = Math.hypot(tx - ox, ty - oy), dur = k === 'laser' ? .18 : k === 'tankshell' ? Math.max(.25, dist / 900) : k === 'missile' ? Math.max(.7, dist / 420) : k === 'bomb' ? 1.0 : Math.max(.7, dist / 520);
       Bt.proj.push({ kind, x0: ox, y0: oy, x1: tx, y1: ty, t0: t, dur, dmg, tq, side, arc: kind === 'shell' ? dist * .28 : kind === 'missile' ? h * .55 : 0 });
+      if (kind === 'bomb' && Math.random() < .3) { Bt.proj.pop(); Bt.down.push({ x: side > 0 ? w * (.35 + Math.random() * .3) : w * (.35 + Math.random() * .3), y: h * .12, vx: side > 0 ? 70 : -70, vy: 20, t0: t, side, rot: 0 }); Bt.fx.push({ k: 'blast', x: side > 0 ? w * .5 : w * .5, y: h * .1, t0: t, R: 26 * sc }); }
       if (kind === 'shell' || kind === 'tankshell') Bt.fx.push({ k: 'muzzle', x: ox, y: oy - 6, t0: t });
     }
+  }
+  for (let i = Bt.down.length - 1; i >= 0; i--) {
+    const d = Bt.down[i]; d.vy += 260 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot = Math.min(1.1, d.rot + dt * 1.1); d.vx *= .995;
+    if (Math.random() < dt * 14) Bt.fx.push({ k: 'smoke', x: d.x, y: d.y, t0: t });
+    if (d.y > h * (.6 + (Math.sin(d.x) + 1) * .1)) { Bt.down.splice(i, 1); Bt.fx.push({ k: 'blast', x: d.x, y: d.y, t0: t, R: 52 * sc, big: true }, { k: 'dust', x: d.x, y: d.y + 10, t0: t }); const E = d.side > 0 ? Bt.A : Bt.B; for (const o of [...Bt.A.sd, ...Bt.B.sd]) { if (o.st === 'dead') continue; const dd = Math.hypot(o.x - d.x, (o.y - d.y) * 1.5); if (dd < 60 * sc) { o.hp -= 90 * (1 - dd / (60 * sc)); btHit(Bt, o, E, E, t); } } }
   }
   for (let i = Bt.proj.length - 1; i >= 0; i--) {
     const p = Bt.proj[i]; if (t - p.t0 < p.dur) continue; Bt.proj.splice(i, 1);
@@ -200,7 +206,7 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
     const bx = p.x0 + (p.x1 - p.x0) * Math.max(0, u - .12), by = p.y0 + (p.y1 - p.y0) * Math.max(0, u - .12) - Math.sin(Math.max(0, u - .12) * Math.PI) * p.arc;
     if (p.kind === 'laser') { ctx.strokeStyle = 'rgba(255,70,70,.95)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x0, p.y0); ctx.lineTo(x, y); ctx.stroke(); }
     else if (p.kind === 'bomb') {   // máy bay lướt ngang, thả bom rơi xuống
-      const jx = p.x0 + (p.x1 - p.x0) * u / .55, jy = p.y0; ctx.fillStyle = '#9aa3b2'; ctx.fillRect(jx - 12, jy - 3, 24, 5); ctx.fillRect(jx - 4, jy - 8, 8, 14); ctx.fillStyle = '#4a5160'; ctx.fillRect(jx + (p.x1 > p.x0 ? 6 : -10), jy - 2, 4, 2);
+      const jx = p.x0 + (p.x1 - p.x0) * u / .55, jy = p.y0; { const jm = typeof SPR !== 'undefined' ? SPR.jet : null, fl = p.x1 < p.x0; if (jm) { const wd = 46 * sc, hg = jm.naturalHeight * wd / jm.naturalWidth; ctx.save(); ctx.translate(jx, jy); if (fl) ctx.scale(-1, 1); ctx.drawImage(jm, -wd / 2, -hg / 2, wd, hg); ctx.restore(); } else { ctx.fillStyle = '#9aa3b2'; ctx.fillRect(jx - 12, jy - 3, 24, 5); ctx.fillRect(jx - 4, jy - 8, 8, 14); } ctx.fillStyle = p.side > 0 ? 'rgba(80,200,120,.9)' : 'rgba(230,80,80,.9)'; ctx.fillRect(jx - 3, jy - 12, 6, 2); }
       if (u > .55) { const f2 = (u - .55) / .45, by2 = p.y0 + (p.y1 - p.y0) * f2 * f2; ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.x1, p.y0); ctx.lineTo(p.x1, by2); ctx.stroke();
       ctx.fillStyle = '#222'; ctx.fillRect(p.x1 - 2, by2 - 3, 4, 7); ctx.fillStyle = '#d33'; ctx.fillRect(p.x1 - 2, by2 + 2, 4, 2); }
     } else {
@@ -209,7 +215,12 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
       if (p.kind === 'missile') { ctx.fillStyle = 'rgba(255,150,60,.9)'; ctx.beginPath(); ctx.arc(bx, by, 3, 0, 7); ctx.fill(); }
     }
   }
-  for (const f of Bt.fx) { const u = (t - f.t0) / 1.2; if (f.k === 'blast') { const R = f.R || 30 * sc; blast(ctx, f.x, f.y, Math.min(1, u * 1.6), R); if (u < .25) { ctx.fillStyle = `rgba(255,240,200,${.7 - u * 2.8})`; ctx.beginPath(); ctx.arc(f.x, f.y, R * (.5 + u * 3), 0, 7); ctx.fill(); } if (f.big && u < .5) { ctx.strokeStyle = `rgba(255,255,255,${.6 - u * 1.2})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(f.x, f.y, R * (.6 + u * 4), 0, 7); ctx.stroke(); } } else if (f.k === 'muzzle') { ctx.fillStyle = `rgba(255,220,120,${.9 - u * 4})`; ctx.beginPath(); ctx.arc(f.x, f.y, Math.max(.1, 7 * sc * (1 - u * 2)), 0, 7); ctx.fill(); } else if (f.k === 'spark') { ctx.fillStyle = `rgba(255,${180 + 60 * u | 0},90,${1 - u * 2.2})`; for (let i = 0; i < 5; i++) ctx.fillRect(f.x + (hr(i, f.t0 * 9, 1) - .5) * 14 * u * 3, f.y + (hr(i, f.t0 * 9, 2) - .5) * 14 * u * 3 - u * 6, 2, 2); } else if (f.k === 'dust') { ctx.fillStyle = `rgba(190,170,130,${.5 - u * .6})`; ctx.beginPath(); ctx.arc(f.x, f.y - u * 6, 3 + u * 6, 0, 7); ctx.fill(); } else if (f.k === 'blood' && u < .5) { ctx.fillStyle = `rgba(180,30,40,${.6 - u})`; ctx.fillRect(f.x - 1, f.y - u * 8, 2, 2); } }
+  for (const d of Bt.down) {
+    const im = typeof SPR !== 'undefined' ? SPR.jet : null; ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.rot * (d.vx > 0 ? 1 : -1)); if (d.vx < 0) ctx.scale(-1, 1);
+    if (im) { const wd = 44 * sc, hg = im.naturalHeight * wd / im.naturalWidth; ctx.drawImage(im, -wd / 2, -hg / 2, wd, hg); } else { ctx.fillStyle = '#9aa3b2'; ctx.fillRect(-14, -3, 28, 6); ctx.fillRect(-4, -9, 8, 18); }
+    ctx.restore(); flamesAt(ctx, d.x - Math.sign(d.vx) * 8, d.y, t * 2 + d.x, true, d.x);
+  }
+  for (const f of Bt.fx) { const u = (t - f.t0) / 1.2; if (f.k === 'blast') { const R = f.R || 30 * sc; blast(ctx, f.x, f.y, Math.min(1, u * 1.6), R); if (u < .25) { ctx.fillStyle = `rgba(255,240,200,${.7 - u * 2.8})`; ctx.beginPath(); ctx.arc(f.x, f.y, R * (.5 + u * 3), 0, 7); ctx.fill(); } if (f.big && u < .5) { ctx.strokeStyle = `rgba(255,255,255,${.6 - u * 1.2})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(f.x, f.y, R * (.6 + u * 4), 0, 7); ctx.stroke(); } } else if (f.k === 'smoke') { ctx.fillStyle = `rgba(40,40,44,${.55 - u * .55})`; ctx.beginPath(); ctx.arc(f.x, f.y - u * 14, 4 + u * 11, 0, 7); ctx.fill(); } else if (f.k === 'muzzle') { ctx.fillStyle = `rgba(255,220,120,${.9 - u * 4})`; ctx.beginPath(); ctx.arc(f.x, f.y, Math.max(.1, 7 * sc * (1 - u * 2)), 0, 7); ctx.fill(); } else if (f.k === 'spark') { ctx.fillStyle = `rgba(255,${180 + 60 * u | 0},90,${1 - u * 2.2})`; for (let i = 0; i < 5; i++) ctx.fillRect(f.x + (hr(i, f.t0 * 9, 1) - .5) * 14 * u * 3, f.y + (hr(i, f.t0 * 9, 2) - .5) * 14 * u * 3 - u * 6, 2, 2); } else if (f.k === 'dust') { ctx.fillStyle = `rgba(190,170,130,${.5 - u * .6})`; ctx.beginPath(); ctx.arc(f.x, f.y - u * 6, 3 + u * 6, 0, 7); ctx.fill(); } else if (f.k === 'blood' && u < .5) { ctx.fillStyle = `rgba(180,30,40,${.6 - u})`; ctx.fillRect(f.x - 1, f.y - u * 8, 2, 2); } }
   // bảng thống kê chiến trường
   const cnt = (S) => { let al = 0, wd = 0, dd = 0; for (const s of S.sd) { if (s.st === 'dead') dd++; else if (s.st === 'sit' || s.st === 'retreat') wd++; else al++; } return [al, wd, dd]; };
   const ca = cnt(Bt.A), cb = cnt(Bt.B);
