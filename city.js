@@ -434,11 +434,22 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   const war = W.wars.find(x => x.a === c.id || x.b === c.id), en = war ? W.countries[war.a === c.id ? war.b : war.a] : null;
   // nền
   const sky = ctx.createLinearGradient(0, 0, 0, h * .45); sky.addColorStop(0, '#2d4a6e'); sky.addColorStop(1, en ? '#a3735a' : '#c9b78a'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-  const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6); if (en && typeof btGround === 'function') btGround(ctx, w, h, sc);
+  const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6); if (typeof btGround === 'function') btGround(ctx, w, h, sc, !en);
   ctx.fillStyle = '#4f5d3a'; ctx.beginPath(); ctx.moveTo(0, h * .4); for (let x = 0; x <= w; x += 30) ctx.lineTo(x, h * .4 - 14 - Math.sin(x * .02) * 10 - Math.sin(x * .05) * 5); ctx.lineTo(w, h * .4); ctx.fill();
   // doanh trại phía sau
-  const nb = en ? 0 : Math.min(10, T.Ba + 1);
-  for (let i = 0; i < nb; i++) { const x = 40 * sc + i * 70 * sc, y = h * .44, s = 18 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s, y + s * .6); ctx.lineTo(x, y - s * .6); ctx.lineTo(x + s, y + s * .6); ctx.fill(); ctx.fillStyle = '#3b3322'; ctx.beginPath(); ctx.moveTo(x - s * .22, y + s * .6); ctx.lineTo(x, y - s * .05); ctx.lineTo(x + s * .22, y + s * .6); ctx.fill(); if (i < T.Ba) { ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - s * .6); ctx.lineTo(x, y - s * 1.5); ctx.stroke(); ctx.fillStyle = flag; ctx.fillRect(x, y - s * 1.5, 9 * sc + Math.sin(t * 4 + i) * 1.5, 5 * sc); } }
+  const nb = en ? 0 : Math.min(10, T.Ba + 1), bim = BSPR.barracks, per = Math.max(3, Math.min(5, Math.floor((w - 60 * sc) / (92 * sc))));
+  for (let i = 0; i < nb; i++) {
+    const row = Math.floor(i / per), col = i % per, n2 = Math.min(per, nb - row * per), x = w * .5 + (col - (n2 - 1) / 2) * 96 * sc + (row % 2 ? 24 * sc : 0), y = h * (.5 + row * .16), built = i < T.Ba;
+    if (bim) { const bh = 62 * sc, bw = bim.naturalWidth * bh / bim.naturalHeight; if (!built) ctx.globalAlpha = .45; ctx.drawImage(bim, x - bw / 2, y - bh + bh * .08, bw, bh); ctx.globalAlpha = 1; }
+    else { const s2 = 18 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s2, y + s2 * .6); ctx.lineTo(x, y - s2 * .6); ctx.lineTo(x + s2, y + s2 * .6); ctx.fill(); }
+    if (built) { const fy = y - 62 * sc - 4 * sc; ctx.fillStyle = '#6b6f7a'; ctx.fillRect(x - .5, fy, 1.4, 16 * sc); ctx.fillStyle = flag; ctx.beginPath(); ctx.moveTo(x + 1, fy); ctx.lineTo(x + 11 * sc + Math.sin(t * 4 + i) * 1.5, fy + 3 * sc); ctx.lineTo(x + 1, fy + 6 * sc); ctx.fill(); }
+  }
+  // lều trại, bệnh viện quân y ở hai bên khu doanh trại
+  if (!en && typeof LS !== 'undefined') {
+    const tn = LS.leu, tc = LS['leu-chihuy'], k = Math.min(4, 1 + Math.floor(T.Ba / 2));
+    for (let i = 0; i < k; i++) { const im = i === 0 ? tc : tn; if (!im) continue; const tw = (i === 0 ? 70 : 56) * sc, th = im.naturalHeight * tw / im.naturalWidth, x = (i % 2 ? w - 56 * sc : 56 * sc) + (i >> 1) * (i % 2 ? -66 : 66) * sc, y = h * (.46 + (i >> 1) * .06); ctx.drawImage(im, x - tw / 2, y - th, tw, th); }
+    if ((T.Mh || 0) > 0 && BSPR.milhosp) { const hm = BSPR.milhosp, hh = 66 * sc, hw = hm.naturalWidth * hh / hm.naturalHeight; ctx.drawImage(hm, w * .5 - hw / 2, h * .8 - hh, hw, hh); }
+  }
   // trạng thái chuyển động theo từng nước
   let S = armyState[c.id]; if (!S) S = armyState[c.id] = { adv: 0, last: t, shots: [] };
   const dt = Math.min(.1, Math.max(0, t - S.last)); S.last = t; S.eng = en ? Math.min(1, (S.eng || 0) + dt * .25) : 0;   // tiến vào mặt trận dần dần

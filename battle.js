@@ -7,17 +7,22 @@ const LS = {}; if (typeof Image !== 'undefined') for (const n of ['ls-chay', 'ls
 const LSW = { 'ls-chay': 26, 'ls-ban': 32, 'ls-quy': 33, 'ls-thuong': 31, 'ls-chet': 37 };   // bề rộng vẽ (điểm ảnh) để các tư thế cùng tỉ lệ
 // nền đất chiến trường: đất bùn, cỏ úa, hố bom, vết bánh xe — vẽ một lần rồi dùng lại
 let GROUND = null;
-function btGround(ctx, w, h, sc) {
+function btGround(ctx, w, h, sc, peace) {
   const top = Math.round(h * .4);
-  if (!GROUND || GROUND.w !== w || GROUND.h !== h) {
+  if (!GROUND || GROUND.w !== w || GROUND.h !== h || GROUND.peace !== !!peace) {
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), R = (i, j) => { const x = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return x - Math.floor(x); };
     const gr = g.createLinearGradient(0, top, 0, h); gr.addColorStop(0, '#7b7448'); gr.addColorStop(.5, '#6a5f3c'); gr.addColorStop(1, '#4f4430'); g.fillStyle = gr; g.fillRect(0, top, w, h - top);
     for (let i = 0; i < w * (h - top) / 90; i++) { const x = R(i, 1) * w, y = top + R(i, 2) * (h - top), d = (y - top) / (h - top), v = R(i, 3), r = (1.5 + R(i, 4) * 4) * (.6 + d); g.fillStyle = v < .35 ? `rgba(40,30,15,${.12 + R(i, 5) * .15})` : v < .7 ? `rgba(120,140,60,${.1 + R(i, 5) * .14})` : `rgba(170,150,100,${.08 + R(i, 5) * .12})`; g.beginPath(); g.ellipse(x, y, r * 2.2, r, 0, 0, 7); g.fill(); }
-    g.strokeStyle = 'rgba(30,22,12,.28)'; g.lineWidth = 3 * sc; for (let k = 0; k < 3; k++) { const y0 = top + (h - top) * (.3 + k * .28); for (const off of [0, 7 * sc]) { g.beginPath(); for (let x = 0; x <= w; x += 20) g.lineTo(x, y0 + off + Math.sin(x * .012 + k * 2) * 10 * sc); g.stroke(); } }   // vết bánh xe
-    for (let k = 0; k < 7; k++) { const x = R(k, 9) * w, y = top + (.25 + R(k, 8) * .7) * (h - top), r = (14 + R(k, 7) * 18) * sc; const cg = g.createRadialGradient(x, y, r * .2, x, y, r); cg.addColorStop(0, 'rgba(20,15,10,.7)'); cg.addColorStop(.7, 'rgba(45,35,20,.45)'); cg.addColorStop(1, 'rgba(45,35,20,0)'); g.fillStyle = cg; g.beginPath(); g.ellipse(x, y, r * 1.6, r * .6, 0, 0, 7); g.fill(); }   // hố bom
+    g.strokeStyle = 'rgba(30,22,12,.28)'; g.lineWidth = 3 * sc; for (let k = 0; k < (peace ? 0 : 3); k++) { const y0 = top + (h - top) * (.3 + k * .28); for (const off of [0, 7 * sc]) { g.beginPath(); for (let x = 0; x <= w; x += 20) g.lineTo(x, y0 + off + Math.sin(x * .012 + k * 2) * 10 * sc); g.stroke(); } }   // vết bánh xe
+    for (let k = 0; k < (peace ? 0 : 7); k++) { const x = R(k, 9) * w, y = top + (.25 + R(k, 8) * .7) * (h - top), r = (14 + R(k, 7) * 18) * sc; const cg = g.createRadialGradient(x, y, r * .2, x, y, r); cg.addColorStop(0, 'rgba(20,15,10,.7)'); cg.addColorStop(.7, 'rgba(45,35,20,.45)'); cg.addColorStop(1, 'rgba(45,35,20,0)'); g.fillStyle = cg; g.beginPath(); g.ellipse(x, y, r * 1.6, r * .6, 0, 0, 7); g.fill(); }   // hố bom
     for (let k = 0; k < 90; k++) { const x = R(k, 21) * w, y = top + 6 + R(k, 22) * (h - top - 6), s2 = (3 + R(k, 23) * 5) * sc * (.6 + (y - top) / (h - top)); g.strokeStyle = `rgba(${90 + R(k, 24) * 40 | 0},${110 + R(k, 25) * 40 | 0},50,.8)`; g.lineWidth = 1; g.beginPath(); for (let q = -1; q <= 1; q++) { g.moveTo(x, y); g.lineTo(x + q * s2 * .5, y - s2); } g.stroke(); }   // cỏ
     for (let k = 0; k < 40; k++) { const x = R(k, 31) * w, y = top + 8 + R(k, 32) * (h - top - 8), s2 = (2 + R(k, 33) * 4) * sc; g.fillStyle = '#8a8478'; g.beginPath(); g.ellipse(x, y, s2 * 1.3, s2, 0, 0, 7); g.fill(); g.fillStyle = '#b4ad9c'; g.fillRect(x - s2 * .6, y - s2 * .7, s2 * .8, s2 * .35); }   // đá
-    GROUND = { c, w, h };
+    if (peace) {   // sân bãi doanh trại: đường sỏi, bãi tập thẳng hàng, cỏ cắt gọn
+      g.fillStyle = 'rgba(160,150,120,.55)'; g.fillRect(0, top + (h - top) * .56, w, 22 * sc); g.fillRect(0, top + (h - top) * .9, w, 14 * sc);
+      g.fillStyle = 'rgba(200,190,160,.35)'; for (let x = 0; x < w; x += 46 * sc) g.fillRect(x, top + (h - top) * .56 + 9 * sc, 24 * sc, 3 * sc);
+      g.strokeStyle = 'rgba(235,235,220,.5)'; g.lineWidth = 2; g.strokeRect(w * .12, top + (h - top) * .66, w * .76, (h - top) * .2);
+    }
+    GROUND = { c, w, h, peace: !!peace };
   }
   ctx.drawImage(GROUND.c, 0, top, w, h - top, 0, top, w, h - top);
 }
