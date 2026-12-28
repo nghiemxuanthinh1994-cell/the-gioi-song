@@ -194,14 +194,11 @@ function blast(ctx, x, y, ph, R) {   // ph 0..1
   ctx.strokeStyle = `rgba(255,230,170,${a * .8})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, 7); ctx.stroke();
   for (let k = 0; k < 8; k++) { const ang = k * .785 + ph, d = r * (.8 + ph * 1.1); ctx.fillStyle = `rgba(255,200,90,${a})`; ctx.fillRect(x + Math.cos(ang) * d, y + Math.sin(ang) * d - ph * 10, 2.5, 2.5); }
 }
-function siteBar(ctx, it) {   // thanh tiến độ thi công trực tiếp trên đầu công trường
-  const p = isoP(it.gx + .5, it.gy + .5), w = 64, x = p[0] - w / 2, y = p[1] - 54, pr = Math.max(0, Math.min(1, it.prog));
-  ctx.fillStyle = '#000c'; ctx.fillRect(x - 2, y - 11, w + 4, 21); ctx.strokeStyle = it.urg ? '#ffb347' : '#4fd1a1'; ctx.lineWidth = 1; ctx.strokeRect(x - 2, y - 11, w + 4, 21);
-  ctx.fillStyle = '#222a38'; ctx.fillRect(x, y, w, 7); ctx.fillStyle = it.urg ? '#ffb347' : '#4fd1a1'; ctx.fillRect(x, y, w * pr, 7);
-  ctx.fillStyle = '#ffffff30'; for (let k = 1; k < 4; k++) ctx.fillRect(x + w * k / 4, y, 1, 7);
-  ctx.textAlign = 'center'; ctx.font = '700 7px "Segoe UI"'; ctx.fillStyle = '#fff';
-  ctx.fillText((it.nm || 'Công trình') + ' · ' + Math.round(pr * 100) + '%', p[0], y - 3);
-  ctx.font = '600 6.5px "Segoe UI"'; ctx.fillStyle = '#cfe9ff'; ctx.fillText('còn ' + (it.left != null ? it.left : '?') + ' ngày' + (it.crew ? ' · 👷 ' + it.crew : ''), p[0], y + 15 - 5 + 4);
+function siteBar(ctx, it) {   // thanh tiến độ gọn cho màn hình nhỏ: thanh mảnh + một dòng chữ
+  const p = isoP(it.gx + .5, it.gy + .5), w = 30, x = p[0] - w / 2, y = p[1] - 40, pr = Math.max(0, Math.min(1, it.prog)), col = it.urg ? '#ffb347' : '#4fd1a1';
+  ctx.fillStyle = '#000c'; ctx.fillRect(x - 1, y - 1, w + 2, 5); ctx.fillStyle = col; ctx.fillRect(x, y, w * pr, 3);
+  ctx.textAlign = 'center'; ctx.font = '700 6px "Segoe UI"'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.6; ctx.fillStyle = '#fff';
+  const s = Math.round(pr * 100) + '% · ' + (it.left != null ? it.left + 'n' : '') + (it.crew ? ' 👷' + it.crew : ''); ctx.strokeText(s, p[0], y - 2); ctx.fillText(s, p[0], y - 2);
 }
 function siteWorkers(ctx, it, st) {   // thợ xây pixel đi lại, đóng búa, khuân vật liệu quanh công trường
   const n = Math.max(3, Math.min(12, (it.crew || 3) + 2)), t = st.t;
