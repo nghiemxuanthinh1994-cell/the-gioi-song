@@ -247,6 +247,60 @@ function fitCam(city, w, h, dpr) {
   const bw = 2 * r * TW + 60, bh = 2 * r * TH + 110;
   return { x: c0[0], y: c0[1] - 12, z: Math.max(.05, Math.min(3.2, Math.min(w / bw, h / bh))) };
 }
+// ── người pixel, xe cộ, tàu điện, đèn đường, hiệu ứng công trình quốc gia ──
+const vehMap = {};
+function pixPerson(ctx, x, y, c, t, sd, sp) {   // người vẽ bằng từng điểm ảnh, tay chân đung đưa khi đi
+  const ph = Math.sin(t * 9 * sp + sd * 6), hue = c * 360, col = `hsl(${hue},55%,52%)`, col2 = `hsl(${hue},45%,32%)`, skin = hr(sd, 1, 5) < .5 ? '#f0c8a0' : '#c89468';
+  x = Math.round(x); y = Math.round(y);
+  ctx.fillStyle = '#0005'; ctx.fillRect(x - 2, y, 5, 1);
+  ctx.fillStyle = '#2a2f3c'; ctx.fillRect(x - 1, y - 3, 1, 3 + (ph > 0 ? 0 : -1)); ctx.fillRect(x + 1, y - 3, 1, 3 + (ph > 0 ? -1 : 0));   // chân
+  ctx.fillStyle = col; ctx.fillRect(x - 1, y - 7, 3, 4);                                                                               // thân
+  ctx.fillStyle = col2; ctx.fillRect(x - 2, y - 6 + (ph > 0 ? 1 : 0), 1, 3); ctx.fillRect(x + 2, y - 6 + (ph > 0 ? 0 : 1), 1, 3);      // tay
+  ctx.fillStyle = skin; ctx.fillRect(x - 1, y - 10, 3, 3); ctx.fillStyle = hr(sd, 2, 6) < .5 ? '#2b1d12' : '#7a5230'; ctx.fillRect(x - 1, y - 10, 3, 1);
+}
+function stepVehicles(city, dt, rv, W) {
+  let vs = vehMap[city.id]; if (!vs) vs = vehMap[city.id] = { cars: [], tram: null, key: '' };
+  const inf = city.b.infra || 0, want = inf < 2 ? 0 : Math.min(26, 2 + Math.floor(inf * 1.5) + Math.floor(Math.sqrt(city.pop) / 4)), lat = []; for (let v = 3; v < CN - 2; v += 5) lat.push(v);
+  const lanes = lat.filter(v => Math.abs(v - CC) <= rv - .5);
+  while (vs.cars.length < want && lanes.length) { const k = vs.cars.length, ax = k % 2, lane = lanes[Math.floor(hr(k, city.id, 8) * lanes.length)]; vs.cars.push({ ax, lane, pos: CC - rv + hr(k, 4, 4) * rv * 2, dir: hr(k, 5, 5) < .5 ? 1 : -1, sp: 1.6 + hr(k, 6, 6) * 1.6, col: ['#d8453b', '#3b82d8', '#e8c13a', '#e8e8ea', '#2a2f3c', '#4fb46a'][k % 6], truck: hr(k, 7, 7) < .2 && (city.b.factory || 0) > 0, off: hr(k, 9, 9) < .5 ? -.18 : .18 }); }
+  while (vs.cars.length > want) vs.cars.pop();
+  const lo = CC - rv - 1, hi = CC + rv + 1;
+  for (const c of vs.cars) { c.pos += c.dir * c.sp * dt * (W.speed > 30 ? 3 : 1); if (c.pos > hi) c.pos = lo; if (c.pos < lo) c.pos = hi; }
+  // tàu điện: có khi hạ tầng đủ cao, chạy hai chiều trên đường ngang gần trung tâm
+  if (inf >= 5 && lanes.length) { const ln = lanes.reduce((p, q) => Math.abs(q - CC) < Math.abs(p - CC) ? q : p, lanes[0]); if (!vs.tram) vs.tram = { lane: ln + 1, pos: lo, dir: 1, n: inf >= 12 ? 4 : 3 }; const tr = vs.tram; tr.n = inf >= 12 ? 4 : 3; tr.pos += tr.dir * 2.2 * dt * (W.speed > 30 ? 3 : 1); if (tr.pos > hi + tr.n) tr.dir = -1; if (tr.pos < lo - tr.n) tr.dir = 1; } else vs.tram = null;
+}
+function drawCar(ctx, c, t) {
+  const gx = c.ax === 0 ? c.pos : c.lane + .5 + c.off - .5, gy = c.ax === 0 ? c.lane + .5 + c.off - .5 : c.pos, L = c.truck ? .62 : .42;
+  const p = isoP(gx + .5, gy + .5); ctx.fillStyle = '#0005'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 6, 2.5, 0, 0, 7); ctx.fill();
+  const body = c.truck ? '#c99a3a' : c.col;
+  box(ctx, gx, gy, c.truck ? 5 : 3.5, body, c.ax === 0 ? .3 : .3); box(ctx, gx, gy, 1.6, '#cfe8ff', .36, c.truck ? 5 : 3.5);
+  const hx = p[0] + (c.ax === 0 ? 1 : -1) * c.dir * 4, hy = p[1] - 2 + c.dir * (c.ax === 0 ? 2 : 2); ctx.fillStyle = 'rgba(255,240,170,.9)'; ctx.fillRect(hx - 1, hy - 1, 2, 2);   // đèn pha
+}
+function drawTram(ctx, tr, t, flag) {
+  for (let i = 0; i < tr.n; i++) {
+    const gx = tr.pos - i * tr.dir * .98, gy = tr.lane - .5 + .5 - .5; const p = isoP(gx + .5, gy + .5);
+    box(ctx, gx, gy, 6, i === 0 ? '#e8e8ea' : '#dfe3e8', .16); box(ctx, gx, gy, 1.6, '#ffe58a', .2, 3.2);
+    const q = isoP(gx + .5, gy + .5); ctx.fillStyle = flag; ctx.fillRect(q[0] - 3, q[1] - 6, 6, 1.2);
+  }
+  const hp = isoP(tr.pos + .5 + tr.dir * .5, tr.lane); ctx.fillStyle = 'rgba(255,245,180,.35)'; ctx.beginPath(); ctx.arc(hp[0], hp[1] - 3, 7, 0, 7); ctx.fill();
+}
+const NATIONAL = { stadium: 1, airport: 1, school: 1, hospital: 1, lab: 1, infra: 1, barracks: 1, arsenal: 1, range: 1, matlab: 1, milhosp: 1 };
+function nationalFx(ctx, it, t, flag, st) {   // công trình quốc gia: quầng sáng, cờ, đèn hiệu riêng từng loại
+  const p = isoP(it.gx + .5, it.gy + .5), ty = it.ty, ph = t * 2 + hr(it.gx, it.gy, 1) * 6, hgt = ty === 'airport' ? 18 : ty === 'stadium' ? 26 : 24;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(p[0], p[1] - 6, 2, p[0], p[1] - 6, 26); g.addColorStop(0, ty === 'stadium' ? 'rgba(255,240,170,.16)' : ty === 'lab' || ty === 'matlab' ? 'rgba(120,220,255,.14)' : ty === 'hospital' || ty === 'milhosp' ? 'rgba(255,150,150,.10)' : 'rgba(255,230,160,.08)'); g.addColorStop(1, 'rgba(255,230,160,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1] - 6, 26, 0, 7); ctx.fill();
+  if (ty === 'airport') { const a = ph * 1.5; ctx.strokeStyle = 'rgba(120,255,160,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p[0], p[1] - hgt); ctx.lineTo(p[0] + Math.cos(a) * 16, p[1] - hgt + Math.sin(a) * 6); ctx.stroke(); }
+  if (ty === 'stadium') { for (const dx of [-12, 12]) { ctx.fillStyle = 'rgba(255,250,200,.9)'; ctx.fillRect(p[0] + dx - 1, p[1] - 26, 2, 2); ctx.fillStyle = 'rgba(255,250,200,.12)'; ctx.beginPath(); ctx.moveTo(p[0] + dx, p[1] - 25); ctx.lineTo(p[0] + dx - 9, p[1] + 2); ctx.lineTo(p[0] + dx + 9, p[1] + 2); ctx.fill(); } }
+  if ((ty === 'lab' || ty === 'matlab') && Math.sin(ph * 2) > .3) { ctx.fillStyle = 'rgba(140,230,255,.95)'; ctx.beginPath(); ctx.arc(p[0], p[1] - hgt - 2, 2.4, 0, 7); ctx.fill(); }
+  ctx.restore();
+  ctx.fillStyle = '#6b6f7a'; ctx.fillRect(p[0] - .5, p[1] - hgt - 6, 1, 8); const wv = Math.sin(ph) * 1.2; ctx.fillStyle = flag; ctx.beginPath(); ctx.moveTo(p[0] + .5, p[1] - hgt - 6); ctx.lineTo(p[0] + 7 + wv, p[1] - hgt - 4); ctx.lineTo(p[0] + .5, p[1] - hgt - 2); ctx.fill();   // cờ
+}
+function drawLamp(ctx, gx, gy, t) {
+  const p = isoP(gx + .5, gy + .5); ctx.fillStyle = '#4a4f5a'; ctx.fillRect(p[0] - .5, p[1] - 9, 1, 9);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(p[0], p[1] - 9, 1, p[0], p[1] - 9, 11); g.addColorStop(0, 'rgba(255,225,140,.6)'); g.addColorStop(1, 'rgba(255,225,140,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1] - 9, 11, 0, 7); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#fff3b0'; ctx.fillRect(p[0] - 1, p[1] - 10, 2, 2);
+}
 function drawCity(ctx, w, h, W, city, t, cam, dt) {
   MODERN = W.day >= 5475;
   setSize(city);
@@ -295,10 +349,16 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     } else { const s = Math.min(dist, a.sp * dt * (W.speed > 30 ? 3 : 1)); a.x += ddx / dist * s; a.y += ddy / dist * s; }
     items.push({ k: 'a', gx: a.x - .5, gy: a.y - .5, a });
   }
+  stepVehicles(city, dt, rv, W); const vs = vehMap[city.id];
+  for (const c of vs.cars) items.push({ k: 'v', gx: c.ax === 0 ? c.pos : c.lane + c.off, gy: c.ax === 0 ? c.lane + c.off : c.pos, c });
+  if (vs.tram) for (let i = 0; i < vs.tram.n; i++) items.push({ k: 'tr', gx: vs.tram.pos - i * vs.tram.dir * .98 + .1, gy: vs.tram.lane - .5 });
   items.sort((p, q) => (p.gx + p.gy) - (q.gx + q.gy));
   for (const it of items) {
-    if (it.k === 'b') { drawBuilding(ctx, it, st); if (it.ruin) { flames(ctx, it.gx, it.gy, t, it.ruin === 'fire'); const pb = (t * .45 + hr(it.gx, it.gy, 5) * 4) % 4, q2 = isoP(it.gx + .5, it.gy + .5); if (pb < .7) blast(ctx, q2[0] + (hr(it.gx, it.gy, 6) - .5) * 20, q2[1] - 16, pb / .7, it.ruin === 'fire' ? 30 : 22); } } else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
-    else { const p = isoP(it.gx + .5, it.gy + .5), c = it.a.c; ctx.fillStyle = '#0004'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 3, 1.5, 0, 0, 7); ctx.fill(); ctx.fillStyle = `hsl(${c * 360},60%,62%)`; ctx.fillRect(p[0] - 1.5, p[1] - 6 - Math.abs(Math.sin(t * 8 + c * 20)) * 1.2, 3, 5); ctx.fillStyle = '#f2d2b0'; ctx.fillRect(p[0] - 1.2, p[1] - 8 - Math.abs(Math.sin(t * 8 + c * 20)) * 1.2, 2.4, 2.4); }
+    if (it.k === 'v') { drawCar(ctx, it.c, t); continue; }
+    if (it.k === 'l') { drawLamp(ctx, it.gx, it.gy, t); continue; }
+    if (it.k === 'tr') { if (!it.drawn) { const tr = vs.tram, i = items.filter(q => q.k === 'tr').indexOf(it); const gx = tr.pos - i * tr.dir * .98, gy = tr.lane - .5; box(ctx, gx, gy, 6, '#e6e9ee', .16); box(ctx, gx, gy, 1.7, '#ffe58a', .2, 3.2); const q = isoP(gx + .5, gy + .5); ctx.fillStyle = flag; ctx.fillRect(q[0] - 3, q[1] - 6.5, 6, 1.3); if (i === 0) { const hp = isoP(gx + .5 + tr.dir * .5, gy + .5); ctx.fillStyle = 'rgba(255,245,180,.35)'; ctx.beginPath(); ctx.arc(hp[0], hp[1] - 3, 7, 0, 7); ctx.fill(); } } continue; }
+    if (it.k === 'b') { drawBuilding(ctx, it, st); if (NATIONAL[it.ty] && !it.ruin) nationalFx(ctx, it, t, flag, st); if (it.ruin) { flames(ctx, it.gx, it.gy, t, it.ruin === 'fire'); const pb = (t * .45 + hr(it.gx, it.gy, 5) * 4) % 4, q2 = isoP(it.gx + .5, it.gy + .5); if (pb < .7) blast(ctx, q2[0] + (hr(it.gx, it.gy, 6) - .5) * 20, q2[1] - 16, pb / .7, it.ruin === 'fire' ? 30 : 22); } } else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
+    else { const p = isoP(it.gx + .5, it.gy + .5); pixPerson(ctx, p[0], p[1], it.a.c, t, it.a.c * 9, it.a.sp); }
   }
   ctx.restore();
 }
@@ -351,7 +411,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6);
   ctx.fillStyle = '#4f5d3a'; ctx.beginPath(); ctx.moveTo(0, h * .4); for (let x = 0; x <= w; x += 30) ctx.lineTo(x, h * .4 - 14 - Math.sin(x * .02) * 10 - Math.sin(x * .05) * 5); ctx.lineTo(w, h * .4); ctx.fill();
   // doanh trại phía sau
-  const nb = Math.min(10, T.Ba + 1);
+  const nb = en ? 0 : Math.min(10, T.Ba + 1);
   for (let i = 0; i < nb; i++) { const x = 40 * sc + i * 70 * sc, y = h * .44, s = 18 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s, y + s * .6); ctx.lineTo(x, y - s * .6); ctx.lineTo(x + s, y + s * .6); ctx.fill(); ctx.fillStyle = '#3b3322'; ctx.beginPath(); ctx.moveTo(x - s * .22, y + s * .6); ctx.lineTo(x, y - s * .05); ctx.lineTo(x + s * .22, y + s * .6); ctx.fill(); if (i < T.Ba) { ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - s * .6); ctx.lineTo(x, y - s * 1.5); ctx.stroke(); ctx.fillStyle = flag; ctx.fillRect(x, y - s * 1.5, 9 * sc + Math.sin(t * 4 + i) * 1.5, 5 * sc); } }
   // trạng thái chuyển động theo từng nước
   let S = armyState[c.id]; if (!S) S = armyState[c.id] = { adv: 0, last: t, shots: [] };
@@ -371,6 +431,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
     }
     for (const L of armyLayout(units, w, sc)) {
       if (nav && ['inf', 'cav', 'art', 'tank'].includes(L.k)) continue;
+      if (en && (L.k === 'inf' || L.k === 'cav')) continue;   // bộ binh do chiến trường vẽ riêng từng người
       const def = SPRITE_DEF[L.k], hh = (def.h * sc) * (L.k === 'air' ? 1.1 : 1);
       for (let i = 0; i < L.n; i++) {
         const row = i % 3, col2 = Math.floor(i / 3), seed = i * 1.7 + L.k.length;
@@ -419,6 +480,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   draw(null, 1, flag, 0, a);
   if (en) {
     const ea = E.army(en); draw(null, -1, `rgb(${en.color.map(Math.round)})`, 150, ea);
+    { const pa0 = E.power(c, false), pb0 = E.power(en, true); drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flag, `rgb(${en.color.map(Math.round)})`, frontX, pa0 / (pa0 + pb0 + 1e-9) , pb0 / (pa0 + pb0 + 1e-9)); }
     ctx.strokeStyle = '#ff5a4a99'; ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(frontX, h * .42); ctx.lineTo(frontX, h - 14); ctx.stroke(); ctx.setLineDash([]);
     for (let k = 0; k < 18; k++) { const px = frontX + (hr(k, Math.floor(t * 5), 1) - .5) * 110 * sc, py = h * .55 + hr(k, Math.floor(t * 5), 2) * h * .3; ctx.fillStyle = k % 2 ? '#ffd35a' : '#ff7a3a'; ctx.beginPath(); ctx.arc(px, py, 1.5 + hr(k, Math.floor(t * 5), 3) * 3, 0, 7); ctx.fill(); }
     for (let k = 0; k < 5; k++) { const per = 2.4 + k * .55, ph = ((t + k * 1.3) % per) / .9, seedk = Math.floor((t + k * 1.3) / per); blast(ctx, frontX + (hr(seedk, k, 11) - .5) * 360 * sc, h * (.5 + hr(seedk, k, 12) * .32), ph, 38 * sc); }

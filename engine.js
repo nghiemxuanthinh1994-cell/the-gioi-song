@@ -751,13 +751,13 @@ function monthly(W) {
   // AI tuyên chiến
   for (const a of alive) {
     if (a.dead || isP(W, a) && false) continue;
-    if (isP(W, a) || a.nw > 0 || a.leader.amb < 0.55) continue;
+    if (isP(W, a) || a.nw > 1 || a.leader.amb < 0.4) continue;
     const pa = power(a, false);
     for (const bid in W.adj[a.id]) {
       const b = W.countries[+bid]; if (b.dead || atWar(W, a.id, b.id)) continue;
-      const rel = a.rel[b.id] || 0, thr = a.leader.amb > 0.85 ? 0 : -12;
+      const rel = a.rel[b.id] || 0, thr = a.leader.amb > 0.85 ? 25 : a.leader.amb > .6 ? 8 : -4;
       const mad = hasStrat(b) ? (hasStrat(a) ? .0 : .15) : 1;
-      if (W.day > 2920 && a.troops > 30 && rel < thr && pa > 1.6 * power(b, true) && R(W) < 0.07 * mad) { declareWar(W, a, b); break; }
+      if (W.day > 1825 && a.troops > 30 && pa > 1.25 * power(b, true) && R(W) < 0.045 * mad * Math.max(0, a.leader.amb - .45) * Math.max(.3, 1.3 - rel / 50)) { declareWar(W, a, b); break; }
     }
   }
   // AI ký thương mại
@@ -799,6 +799,10 @@ function aiPolicy(W, c, lite) {   // lite: Phó Tổng thống tự cân đối 
   let sum = 0; for (const k of MKEYS) { w[k] = Math.max(.1, w[k] + (1 - sk) * R(W) * 0.8); sum += w[k]; }
   const S = 0.55 + 0.2 * sk;
   for (const k of MKEYS) { const m = c.mins[k]; m.budget += (w[k] / sum * S - m.budget) * 0.3; }
+  if (!lite) {   // nước máy biết đầu tư phần ngân khố dư vào các bộ như người điều khiển thật
+    const sur = c.treasury - c.rev * 365 * .4;
+    if (sur > 0) { const inj = sur * (.04 + .04 * sk); c.treasury -= inj; for (const k of MKEYS) c.mins[k].fund = (c.mins[k].fund || 0) + inj * w[k] / sum; }
+  }
   if (R(W) < 0.15) for (const k of MKEYS) { const m = c.mins[k]; m.mission = R(W) < sk ? bestMission(c, k) : Math.floor(R(W) * 3); }
   calcFx(c);
   if (!lite && !c.tech.cur) {
@@ -1257,7 +1261,7 @@ function aiArms(W, c) {
 
 /* ───────── Công văn: soạn văn bản gửi các bộ ───────── */
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|(?<![a-z])ruong|nong trai/], ['mine', /\bmo\b|khoang san/], ['factory', /nha may|cong xuong/], ['market', /\bcho\b|thuong mai khu/], ['school', /truong hoc|(?<!khan )truong|giao duc khu/], ['infra', /duong|cang|ha tang/], ['milhosp', /benh vien quan y|quan y/], ['hospital', /benh vien(?! quan)/], ['barracks', /doanh trai/], ['lab', /vien nghien cuu|phong thi nghiem/], ['arsenal', /xuong vu khi/], ['range', /bai thu/], ['matlab', /vat lieu dac biet|co so vat lieu/]];
+const BKW = [['house', /\bnha o\b|\bnha\b(?! may)|khu o/], ['farm', /trang trai|(?<![a-z])ruong|nong trai/], ['mine', /\bmo\b|khoang san/], ['factory', /nha may|cong xuong/], ['market', /\bcho\b|thuong mai khu/], ['school', /truong hoc|(?<!khan )truong|giao duc khu/], ['infra', /duong|cang|ha tang|cau\b|tau dien|metro|duong sat/], ['stadium', /san bong|san van dong|bong da|world cup|nha thi dau/], ['airport', /san bay|phi truong|cang hang khong/], ['milhosp', /benh vien quan y|quan y/], ['hospital', /benh vien(?! quan)/], ['barracks', /doanh trai/], ['lab', /vien nghien cuu|phong thi nghiem/], ['arsenal', /xuong vu khi/], ['range', /bai thu/], ['matlab', /vat lieu dac biet|co so vat lieu/]];
 const OWN = { nong: ['farm'], congthuong: ['mine', 'factory', 'market'], giaoduc: ['school'], yte: ['hospital'], xaydung: ['house', 'infra', 'stadium', 'airport'], quocphong: ['barracks', 'milhosp', 'arsenal', 'range', 'matlab'], khoahoc: ['lab'], ngoaigiao: [] };
 const DOMAIN = { nong: 'nông nghiệp', congthuong: 'công thương', giaoduc: 'giáo dục', yte: 'y tế', xaydung: 'xây dựng', quocphong: 'quốc phòng', khoahoc: 'khoa học', ngoaigiao: 'ngoại giao' };
 function decree(W, c, mk, text, silent) {
