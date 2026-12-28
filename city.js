@@ -194,13 +194,34 @@ function blast(ctx, x, y, ph, R) {   // ph 0..1
   ctx.strokeStyle = `rgba(255,230,170,${a * .8})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, 7); ctx.stroke();
   for (let k = 0; k < 8; k++) { const ang = k * .785 + ph, d = r * (.8 + ph * 1.1); ctx.fillStyle = `rgba(255,200,90,${a})`; ctx.fillRect(x + Math.cos(ang) * d, y + Math.sin(ang) * d - ph * 10, 2.5, 2.5); }
 }
-function siteBar(ctx, it) {   // thanh tiến độ thi công trên đầu công trường
-  const p = isoP(it.gx + .5, it.gy + .5), w = 34, x = p[0] - w / 2, y = p[1] - 46, pr = Math.max(0, Math.min(1, it.prog));
-  ctx.fillStyle = '#000b'; ctx.fillRect(x - 1, y - 1, w + 2, 7); ctx.fillStyle = it.urg ? '#ffb347' : '#4fd1a1'; ctx.fillRect(x, y, w * pr, 5);
-  ctx.font = '700 7px "Segoe UI"'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; const s = Math.round(pr * 100) + '%' + (it.crew ? ' 👷' + it.crew : ''); ctx.strokeText(s, p[0], y - 2); ctx.fillText(s, p[0], y - 2);
+function siteBar(ctx, it) {   // thanh tiến độ thi công trực tiếp trên đầu công trường
+  const p = isoP(it.gx + .5, it.gy + .5), w = 64, x = p[0] - w / 2, y = p[1] - 54, pr = Math.max(0, Math.min(1, it.prog));
+  ctx.fillStyle = '#000c'; ctx.fillRect(x - 2, y - 11, w + 4, 21); ctx.strokeStyle = it.urg ? '#ffb347' : '#4fd1a1'; ctx.lineWidth = 1; ctx.strokeRect(x - 2, y - 11, w + 4, 21);
+  ctx.fillStyle = '#222a38'; ctx.fillRect(x, y, w, 7); ctx.fillStyle = it.urg ? '#ffb347' : '#4fd1a1'; ctx.fillRect(x, y, w * pr, 7);
+  ctx.fillStyle = '#ffffff30'; for (let k = 1; k < 4; k++) ctx.fillRect(x + w * k / 4, y, 1, 7);
+  ctx.textAlign = 'center'; ctx.font = '700 7px "Segoe UI"'; ctx.fillStyle = '#fff';
+  ctx.fillText((it.nm || 'Công trình') + ' · ' + Math.round(pr * 100) + '%', p[0], y - 3);
+  ctx.font = '600 6.5px "Segoe UI"'; ctx.fillStyle = '#cfe9ff'; ctx.fillText('còn ' + (it.left != null ? it.left : '?') + ' ngày' + (it.crew ? ' · 👷 ' + it.crew : ''), p[0], y + 15 - 5 + 4);
+}
+function siteWorkers(ctx, it, st) {   // thợ xây pixel đi lại, đóng búa, khuân vật liệu quanh công trường
+  const n = Math.max(3, Math.min(12, (it.crew || 3) + 2)), t = st.t;
+  for (let i = 0; i < n; i++) {
+    const sd = hr(it.gx * 7 + i, it.gy * 3, 21), ph = t * (.5 + sd * .5) + sd * 20, ang = ph + i * 2.4, rad = .28 + .42 * (.5 + .5 * Math.sin(ph * .7 + i));
+    const wx = it.gx + .5 + Math.cos(ang) * rad, wy = it.gy + .5 + Math.sin(ang) * rad * .9, p = isoP(wx, wy), hit = Math.sin(t * 8 + i * 3) > .3, work = i % 3 === 0;
+    const x = Math.round(p[0]), y = Math.round(p[1]);
+    ctx.fillStyle = '#0005'; ctx.fillRect(x - 2, y, 5, 1);
+    ctx.fillStyle = '#2a2f3c'; ctx.fillRect(x - 1, y - 3, 1, 3); ctx.fillRect(x + 1, y - 3, 1, 3 - (hit ? 0 : 1));
+    ctx.fillStyle = i % 2 ? '#e8742a' : '#2f6fd6'; ctx.fillRect(x - 1, y - 7, 3, 4);                      // áo thợ
+    ctx.fillStyle = '#f0c8a0'; ctx.fillRect(x - 1, y - 10, 3, 3);
+    ctx.fillStyle = '#ffd23a'; ctx.fillRect(x - 2, y - 11, 5, 2);                                         // mũ bảo hộ vàng
+    if (work) { ctx.fillStyle = '#7a5230'; ctx.fillRect(x + 2, y - (hit ? 9 : 6), 1, 4); ctx.fillStyle = '#aaa'; ctx.fillRect(x + 1, y - (hit ? 10 : 7), 3, 1); if (hit) { ctx.fillStyle = '#ffe9a0'; ctx.fillRect(x + 4, y - 5, 1, 1); } }
+    else { ctx.fillStyle = '#b08850'; ctx.fillRect(x - 3, y - 6, 2, 2); }                                  // ôm vật liệu
+  }
+  // xe cẩu nhỏ / thùng vật liệu và bụi khi đang thi công
+  const p = isoP(it.gx + .5, it.gy + .5); ctx.fillStyle = 'rgba(200,180,140,' + (.18 + .1 * Math.sin(t * 5)) + ')'; ctx.beginPath(); ctx.arc(p[0] + Math.sin(t * 2) * 6, p[1] - 3 - (t * 6 % 8), 4, 0, 7); ctx.fill();
 }
 function drawSite(ctx, it, st) {
-  { const k = it.prog < .34 ? 'site1' : it.prog < .67 ? 'site2' : 'site3'; if (BSPR[k]) { drawBSprite(ctx, { gx: it.gx, gy: it.gy, lv: 0 }, k); siteBar(ctx, it); return; } }
+  { const k = it.prog < .34 ? 'site1' : it.prog < .67 ? 'site2' : 'site3'; if (BSPR[k]) { drawBSprite(ctx, { gx: it.gx, gy: it.gy, lv: 0 }, k); siteWorkers(ctx, it, st); siteBar(ctx, it); return; } }
   const { gx, gy, ty } = it, H = (BH[ty] || 12) + 6, prog = Math.max(.04, Math.min(1, it.prog));
   diamond(ctx, gx, gy, '#a69072', .04);
   if (ty !== 'farm') {
@@ -209,8 +230,7 @@ function drawSite(ctx, it, st) {
     for (const p of [b, c, d]) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] - H); ctx.stroke(); }
     ctx.beginPath(); ctx.moveTo(d[0], d[1] - H); ctx.lineTo(c[0], c[1] - H); ctx.lineTo(b[0], b[1] - H); ctx.stroke();
   } else { const p = isoP(gx + .5, gy + .5); ctx.strokeStyle = '#5a3f1e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(p[0] - 14, p[1]); ctx.lineTo(p[0] + 14, p[1]); ctx.stroke(); }
-  const p = up(isoP(gx + .5, gy + .5), H + 10 + Math.sin(st.t * 4 + gx) * 1.5);
-  ctx.fillStyle = '#000a'; ctx.fillRect(p[0] - 11, p[1] - 3, 22, 4); ctx.fillStyle = '#4fd1a1'; ctx.fillRect(p[0] - 10, p[1] - 2, 20 * prog, 2);
+  siteWorkers(ctx, it, st); siteBar(ctx, it);
 }
 function drawTree(ctx, gx, gy, k) {
   const p = isoP(gx + .3 + hr(gx, gy, 5) * .4, gy + .3 + hr(gx, gy, 6) * .4), s = .8 + k * .6;
@@ -337,7 +357,7 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     const n = Math.min(city.b[ty], 1500);
     for (let i = 0; i < n; i++) { const s = slot(lo, ty, i); if (s) { const rr = dmgR > 0 ? hr(s.gx, s.gy, 33) : 9; items.push({ k: 'b', ty, gx: s.gx, gy: s.gy, lv: s.lv, ruin: rr < dmgR ? (rr < dmgR * .35 ? 'fire' : 'ruin') : null }); occ.add(s.gx + s.gy * CN); } }
     let kq = 0;
-    for (const q of city.q) if (q.ty === ty) { const s = slot(lo, ty, city.b[ty] + kq++); if (s) { items.push({ k: 's', ty, gx: s.gx, gy: s.gy, prog: (W.day - q.from) / Math.max(1, q.fin - q.from), urg: q.urg, crew: q.crew }); occ.add(s.gx + s.gy * CN); } }
+    for (const q of city.q) if (q.ty === ty) { const s = slot(lo, ty, city.b[ty] + kq++); if (s) { items.push({ k: 's', ty, gx: s.gx, gy: s.gy, prog: (W.day - q.from) / Math.max(1, q.fin - q.from), urg: q.urg, crew: q.crew, nm: Engine.B[ty] ? Engine.B[ty].n : ty, left: Math.max(0, Math.ceil(q.fin - W.day)) }); occ.add(s.gx + s.gy * CN); } }
   }
   for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) {
     if (isRoad(x, y) || occ.has(x + y * CN)) continue; const r = hr(x, y, 9);
