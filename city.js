@@ -609,7 +609,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
         } else { // thời bình: diễu hành qua lại trong khu của mình
           const span = w * .55, u = (t * (L.k === 'cav' ? 22 : L.k === 'tank' ? 16 : 14) * sc + seed * 30 + col2 * 30) % (2 * span), px = u < span ? u : 2 * span - u, dirR = u < span; x = 30 * sc + px; if (!dirR && side > 0) { /* quay đầu */ } if (side < 0) x = w - x; }
         const faceR = en ? side > 0 : (L.k === 'air' ? side > 0 : (() => { const span = w * .55, u = (t * (L.k === 'cav' ? 22 : L.k === 'tank' ? 16 : 14) * sc + seed * 30 + col2 * 30) % (2 * span); return u < span; })());
-        const flip = en ? side < 0 : (side > 0 ? !faceR : faceR);   // khi giao tranh hai bên quay mặt vào nhau
+        const flip = L.k === 'jet' ? side < 0 : en ? side < 0 : (side > 0 ? !faceR : faceR);   // máy bay bay sang phải thì giữ nguyên ảnh (mũi hướng phải), bay sang trái thì lật; còn lại khi giao tranh hai bên quay mặt vào nhau
         if (L.k === 'sub') { ctx.save(); ctx.globalAlpha = .75; }
         if (!drawSpr(ctx, L.k, Math.floor(ph * .8), x, y, hh, flip, tint)) fallbackUnit(ctx, L.k, x, y, sc * 1.1, ph, col, flip);
         if (L.k === 'sub') ctx.restore();

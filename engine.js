@@ -1536,7 +1536,26 @@ function quote(W, c, mk, text) {
     (spent > t0 ? ' Ngân khố KHÔNG ĐỦ!' : '') + (bad ? '\nLưu ý: có việc chưa làm được như trên, xin cân nhắc trước khi duyệt.' : '\nViệc này giao hỏa tốc, công trình xong nhanh gấp đôi. Xin chủ công duyệt.');
   return { text: text2, spent, ok: r.ok && !bad, t0 };
 }
+// Hiểu ý chính của câu giao việc, không đòi khớp từng chữ: nhận ra vũ khí qua tên gọi thường dùng, số lượng và động từ "muốn có / làm ra / lo"
+const WALIAS = [['w7', /bom nguyen tu|bom hat nhan/], ['w8', /nhiet hach/], ['w13', /\buav\b|khong nguoi lai|drone/], ['w12', /may bay chien dau|chien dau co|may bay tiem kich|tiem kich/], ['w5', /may bay nem bom|oanh tac|may bay (?:cua )?nem bom/], ['w9', /la chan|danh chan|phong thu ten lua/], ['w6', /ten lua/], ['w11', /tau ngam/], ['w10', /tau chien|chien ham/], ['w4', /xe tang/], ['w3', /phao binh|\bphao\b|dai bac/], ['w2', /sung hoa mai|sung truong|khau sung/], ['w1', /no lien chau/]];
+const NUMW = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+function vpIntent(text) {
+  const t = norm(text), out = [];
+  const hit = WALIAS.find(([id, re]) => re.test(t));
+  if (hit && !/nghien cuu|thu nghiem|thu vu khi/.test(t.replace(/(?:de|va) (?:lo|chuan bi)/, '')) && /lam|tao|co\b|can|muon|sam|trang bi|che|san xuat|lo\b|mua|xay dung|dung|bo sung|them|ra\b/.test(t)) {
+    const m = t.match(/\b(\d{1,3})\b/), nw = t.match(/\b(mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\b\s*(?:chiec|quan|khau|con|bo|lo)?\s/), n = m ? +m[1] : nw ? NUMW[nw[1]] : 1;
+    out.push(`che tao ${Math.min(40, Math.max(1, n))} ${WP[hit[0]].n}`);
+    const rest = t.replace(/[^a-z0-9 ,.;]/g, ' ');
+    if (/\b(tang quan|them quan|nuoi quan)\b/.test(rest)) out.push('tang quan');
+    return out.join('. ');
+  }
+  let s = String(text);
+  if (/chuan bi chien tranh|tang cuong quoc phong|cung co quan doi|manh quan doi|manh quan su|tang suc manh quan/.test(t)) s = 'tang quan';
+  if (/phat trien kinh te|lam giau|tang gdp|kinh te manh/.test(t)) s = 'xay 1 nha may. xay 1 cho';
+  return s;
+}
 function decreeVP(W, c, text) {
+  text = vpIntent(text);
   if (c.vpVac) return { ok: false, reply: 'Chưa có Phó Tổng thống để nhận việc. Hãy tuyển người ở Chợ nhân tài.' };
   const v = vpOf(c), parts = String(text).split(/[.;\n]+|,\s+|\s+(?:và|va)\s+|\s+(?:rồi|roi)\s+|\s+(?:sau đó|sau do)\s+/i).map(s => s.trim()).filter(Boolean);
   const lines = []; let last = null, lastVerb = '', okN = 0, tot = 0, esc2 = 0;
