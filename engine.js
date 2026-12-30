@@ -1084,10 +1084,37 @@ const MAXDRAFT = c => (c.tot ? c.tot.P * 0.03 + c.tot.Ba * 15 : 0);
 // Kế hoạch chế tạo vũ khí do Phó Tổng thống tự tính: nghiên cứu, xây xưởng, xếp dây chuyền; thiếu tiền thì báo Chủ tịch
 function vpPlan(W, c, id, n, design) {
   const w = WP[id]; if (!w) return { ok: false, msg: 'Không rõ loại vũ khí.' };
+  const rm = vpRoadmap(W, c, id, n, design || 'acc'), v = vpOf(c), fmt = x => x >= 1000 ? Math.round(x / 100) / 10 + 'k' : x, rows = rm.rows.map((r, k) => `   ${k + 1}. ${r.t}: ~${r.d} ngày${r.cost ? ', ' + fmt(r.cost) + ' ngân khố' : ''}`).join('\n');
+  const rmText = `LỘ TRÌNH ${n} ${w.n}:\n${rows}\n   ⇒ Hoàn tất sau khoảng ${rm.days} ngày (~${Math.ceil(rm.days / 30)} tháng), tổng chi phí khoảng ${fmt(rm.cost)} ngân khố.${rm.slowTech ? '\n   💡 Công nghệ là khâu chậm nhất; xây thêm viện nghiên cứu và trường học sẽ rút ngắn đáng kể.' : ''}`;
+  if (!rm.skillOk) { const need = rm.need; return { ok: false, over: true, msg: `⛔ VƯỢT KHẢ NĂNG của tôi (năng lực ${v.skill}/100). ${n} ${w.n} đòi hỏi Phó Tổng thống năng lực từ ${need} trở lên; hãy tuyển người như vậy ở Chợ nhân tài rồi giao lại.\n${rmText}` }; }
   const ps = c.plans || (c.plans = []), p = ps.find(x => x.id === id && !x.done);
   if (p) { p.n += n; return { ok: true, msg: `cộng thêm ${n} lô ${w.n} vào kế hoạch đang chạy` }; }
   ps.push({ id, n, design: design || 'acc', day: W.day, warn: -999, done: 0 });
-  const r = vpPlanStep(W, c, ps[ps.length - 1]); return { ok: !r.block, msg: r.msg, block: r.block };
+  const r = vpPlanStep(W, c, ps[ps.length - 1]); return { ok: true, msg: `${rmText}\n   ▶ Tôi nhận việc và bắt đầu ngay: ${r.msg}${rm.short ? `\n   ⚠️ Ngân khố hiện thiếu khoảng ${fmt(rm.short)}; tôi sẽ làm từng bước khi đủ tiền và báo Chủ tịch.` : ''}`, block: r.block };
+}
+const bestCity = (W, c) => { const cs = (W.byC[c.id] || []).filter(t => t.on); cs.sort((x, y) => x.q.filter(q => q.pub).length - y.q.filter(q => q.pub).length); return cs[0]; };
+const TIERSKILL = [0, 30, 40, 50, 60, 70, 82, 92];
+// Lộ trình chế tạo: tính các bước, thời gian, chi phí và năng lực Phó Tổng thống cần có
+function vpRoadmap(W, c, id, n, design) {
+  const w = WP[id], a = A(c), T = c.tot || {}, v = vpOf(c), fast = 1, rows = []; let treas = 0;
+  const bd = ty => Math.max(2, Math.ceil(B[ty].dur / (1 + eff(c, 'build')) * .5)), bc = ty => Math.round(bcost(bestCity(W, c) || W.byC[c.id][0], ty));
+  const sci = Math.max(.5, c.sciRate || 2); let dTech = 0, dLab = 0, dArs = 0, dMt = 0;
+  if (!a.have[id]) {
+    if (!wOK(c, w)) { const ch = []; (function f(t) { for (const r of TECH[t].req) if (!c.tech.have[r]) f(r); if (!c.tech.have[t] && !ch.includes(t)) ch.push(t); })(w.tech);
+      for (const t of ch) { const left = TECH[t].cost - (c.tech.cur === t ? c.tech.prog : 0), d = Math.ceil(Math.max(0, left) / sci); dTech += d; rows.push({ t: `nghiên cứu công nghệ "${TECH[t].n}"`, d, cost: 0 }); } }
+    if (!T.L) { dLab = bd('lab'); const k = bc('lab'); treas += k; rows.push({ t: 'xây viện nghiên cứu (khởi công hỏa tốc)', d: dLab, cost: k }); }
+    if (w.needMt && !T.Mt) { dMt = bd('matlab'); const k = bc('matlab'); treas += k; rows.push({ t: 'xây cơ sở vật liệu đặc biệt', d: dMt, cost: k }); }
+    const rd = Math.round(w.rd * (design === 'mass' ? .8 : 1.1)), dRD = Math.ceil(w.days / ((1 + .12 * Math.max(0, Math.max(1, T.L) - 1)) * (.5 + c.leader.iq / 120))); treas += rd;
+    rows.push({ t: `nghiên cứu ${w.n}`, d: dRD, cost: rd, after: Math.max(dTech, dLab) });
+  }
+  if (!T.Ars) { dArs = bd('arsenal'); const k = bc('arsenal'); treas += k; rows.push({ t: 'xây xưởng vũ khí (khởi công hỏa tốc)', d: dArs, cost: k }); }
+  if (((w.needMt && (T.Mt || 0) < w.needMt) || (w.cost.s > 0 && !T.Mt)) && !rows.some(r => /vật liệu/.test(r.t))) { dMt = bd('matlab'); const k = bc('matlab'); treas += k; rows.push({ t: 'xây cơ sở vật liệu đặc biệt', d: dMt, cost: k }); }
+  const d0 = DESIGNS[a.have[id] || design || 'mass'] || DESIGNS.mass, u = { g: w.cost.g * d0.cost, m: w.cost.m * d0.cost, s: w.cost.s * d0.cost, t: w.cost.t * d0.cost };
+  const rate = Math.max(.05, Math.max(1, T.Ars || 1) * .15 * (1 + eff(c, 'factory'))), dProd = Math.ceil(n / rate), pc = Math.round(u.t * n); treas += pc;
+  rows.push({ t: `chế tạo ${n} ${w.n} (mỗi chiếc ${Math.round(u.t)} ngân khố, ${Math.round(u.g)} hàng, ${Math.round(u.m)} nguyên liệu${u.s ? ', ' + Math.round(u.s) + ' vật liệu đặc biệt' : ''})`, d: dProd, cost: pc });
+  const rdRow = rows.find(r => r.after != null), pre = Math.max(dTech, dLab, dMt), dR = rdRow ? rdRow.d : 0, days0 = (a.have[id] ? 0 : pre + dR), days = Math.max(days0, dArs, dMt) + dProd;
+  const need = Math.max(TIERSKILL[w.tier] || 40, Math.min(95, 40 + n * 3));
+  return { rows, days, slowTech: dTech > 720, cost: Math.round(treas), need, short: Math.max(0, Math.round(treas - c.treasury)), mat: { g: u.g * n, m: u.m * n, s: u.s * n }, skillOk: v.skill >= need };
 }
 function vpPlanStep(W, c, p) {
   const w = WP[p.id], a = A(c), T = c.tot || {}, v = vpOf(c), steps = []; let block = '';
@@ -1097,15 +1124,15 @@ function vpPlanStep(W, c, p) {
     else if (a.prog) steps.push('chờ viện nghiên cứu rảnh');
     else {
       const rd = Math.round(w.rd * (p.design === 'mass' ? .8 : 1.1));
-      if (!wOK(c, w)) { const tn = TECH[w.tech].n; if (c.tech.cur === w.tech) steps.push(`chờ nghiên cứu xong công nghệ "${tn}"`); else { const r2 = setResearch(c, w.tech); if (r2 === 'ok') steps.push(`đã xếp nghiên cứu công nghệ "${tn}" trước`); else { steps.push(`cần công nghệ "${tn}"`); block = `chưa nghiên cứu được công nghệ "${tn}" (${r2})`; } } }
-      else if (!T.L) { const r = orderBuild(W, c, (W.byC[c.id] || [])[0], 'lab'); steps.push(r === 'ok' ? 'xây viện nghiên cứu' : 'cần viện nghiên cứu'); if (r !== 'ok') block = `cần viện nghiên cứu (${r})`; }
-      else if (w.needMt && !T.Mt) { const r = orderBuild(W, c, (W.byC[c.id] || [])[0], 'matlab'); steps.push(r === 'ok' ? 'xây cơ sở vật liệu đặc biệt' : 'cần cơ sở vật liệu đặc biệt'); if (r !== 'ok') block = `cần cơ sở vật liệu đặc biệt (${r})`; }
+      if (!wOK(c, w)) { const mt = missingTech(c, w.tech), tn = TECH[mt].n; if (c.tech.cur === mt) steps.push(`chờ nghiên cứu xong công nghệ "${tn}"`); else { const r2 = setResearch(c, mt); if (r2 === 'ok') steps.push(`đã xếp nghiên cứu công nghệ "${tn}" trước`); else { steps.push(`cần công nghệ "${tn}"`); block = `chưa nghiên cứu được công nghệ "${tn}" (${r2})`; } } }
+      else if (!T.L) { const r = orderBuildNow(W, c, bestCity(W, c), 'lab'); steps.push(r === 'ok' ? 'xây viện nghiên cứu' : 'cần viện nghiên cứu'); if (r !== 'ok') block = `cần viện nghiên cứu (${r})`; }
+      else if (w.needMt && !T.Mt) { const r = orderBuildNow(W, c, bestCity(W, c), 'matlab'); steps.push(r === 'ok' ? 'xây cơ sở vật liệu đặc biệt' : 'cần cơ sở vật liệu đặc biệt'); if (r !== 'ok') block = `cần cơ sở vật liệu đặc biệt (${r})`; }
       else if (c.treasury < rd) shortage(`nghiên cứu ${w.n}`, rd, c.treasury);
       else { const r = startRD(W, c, p.id, p.design); steps.push(r === 'ok' ? `bắt đầu nghiên cứu ${w.n} (chi ${rd})` : r); if (r !== 'ok') block = r; }
     }
   } else {
-    if (!T.Ars) { const r = orderBuild(W, c, (W.byC[c.id] || [])[0], 'arsenal'); steps.push(r === 'ok' ? 'xây xưởng vũ khí' : 'cần xưởng vũ khí'); if (r !== 'ok') block = `cần xưởng vũ khí (${r})`; }
-    else if (w.needMt && T.Mt < w.needMt) { const r = orderBuild(W, c, (W.byC[c.id] || [])[0], 'matlab'); steps.push(r === 'ok' ? 'xây cơ sở vật liệu đặc biệt' : 'cần cơ sở vật liệu đặc biệt'); if (r !== 'ok') block = `cần cơ sở vật liệu đặc biệt (${r})`; }
+    if (!T.Ars) { const r = orderBuildNow(W, c, bestCity(W, c), 'arsenal'); steps.push(r === 'ok' ? 'xây xưởng vũ khí' : 'cần xưởng vũ khí'); if (r !== 'ok') block = `cần xưởng vũ khí (${r})`; }
+    else if ((w.needMt && T.Mt < w.needMt) || (w.cost.s > 0 && !T.Mt)) { const r = orderBuildNow(W, c, bestCity(W, c), 'matlab'); steps.push(r === 'ok' ? 'xây cơ sở vật liệu đặc biệt' : 'cần cơ sở vật liệu đặc biệt'); if (r !== 'ok') block = `cần cơ sở vật liệu đặc biệt (${r})`; }
     else {
       const u = unitCost(c, w), tot = u.t * p.n, left = (a.prod && a.prod.left) || 0;
       if (a.prod && a.prod.left > 0 && a.prod.id !== p.id) steps.push('chờ dây chuyền xong lô khác');
@@ -1307,8 +1334,8 @@ function decree(W, c, mk, text, silent) {
 function decree0(W, c, mk, text, silent) {
   if (mk === 'vp') return decreeVP(W, c, text);
   const m = c.mins[mk], d = MINS[mk]; if (!m) return { ok: false, reply: 'Bộ không tồn tại.' };
-  const done = [], fail = [], t = norm(text), num = (t.match(/(\d+)\s*(%|phan tram)?/) || []);
-  const n = Math.max(1, Math.min(5, +((t.match(/\b(\d{1,2})\b(?!\s*%)/) || [])[1] || 1)));
+  const done = [], fail = [], t0 = norm(text), mkW = /che tao|san xuat/.test(t0) && WEAPONS.some(w => t0.includes(norm(w.n))), t = mkW ? t0.replace(/(xay dung )?(co so )?ha tang( [a-z ]*?nhat)?\s*(de |va )?/g, '') : t0, num = (t.match(/(\d+)\s*(%|phan tram)?/) || []);
+  const n = Math.max(1, Math.min(mkW ? 40 : 5, +((t.match(/\b(\d{1,2})\b(?!\s*%)/) || [])[1] || 1)));
   const sk = m.minister.skill;
   let any = false;
   // ngân sách
@@ -1416,6 +1443,7 @@ function hireVP(W, c, idx) {
 const vpOf = c => { if (!c.vp) c.vp = { name: VPNAME, skill: 70 }; else if (VPN.includes(c.vp.name)) c.vp.name = VPNAME; return c.vp; };
 const MKW = { nong: /nong nghiep/, congthuong: /cong thuong/, giaoduc: /giao duc/, yte: /\by te\b/, xaydung: /xay dung|giao thong/, quocphong: /quoc phong|quan doi/, khoahoc: /khoa hoc/, ngoaigiao: /ngoai giao/ };
 function routeClause(t, last) {
+  if (/che tao|san xuat/.test(t) && WEAPONS.some(w => t.includes(norm(w.n)))) return 'quocphong';   // "xây hạ tầng để chế tạo X" vẫn là việc chế tạo vũ khí
   for (const k in MKW) if (MKW[k].test(t)) return k;
   if (/nghien cuu|phat trien/.test(t) && !/vien nghien cuu/.test(t)) { if (WEAPONS.some(w => t.includes(norm(w.n))) || /vu khi|hat nhan/.test(t)) return 'quocphong'; if (TECHS.some(x => t.includes(norm(x.n)))) return 'khoahoc'; }
   for (const [ty, re] of BKW) if (re.test(t)) { for (const k in OWN) if (OWN[k].includes(ty)) return k; }
