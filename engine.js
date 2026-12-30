@@ -618,7 +618,7 @@ function cityStrike(W, X, Y, t, depth) {
   const ax = army(X), ay = army(Y); let pw = 0; const kinds = [];
   for (const k in STRIKE) { const n = ax[k] || 0; if (n <= 0) continue; if (depth && (k === 'art' || k === 'ship') && R(W) < .6) continue; pw += STRIKE[k][1] * Math.sqrt(n) * (depth ? .7 : 1); kinds.push(k); }
   if (!kinds.length) return null;
-  const def = 1 + .22 * ((ay.air || 0) + (ay.jet || 0)) + .15 * (ay.msl || 0) + (ay.uav || 0) * .05;
+  const def = 1 + .22 * ((ay.air || 0) + (ay.jet || 0)) + .15 * (ay.msl || 0) + (ay.uav || 0) * .05 + .7 * Math.sqrt(A(Y).stock.w9 || 0) + .05 * (ay.art || 0);
   const sev = Math.min(.32, pw * .011 / Math.sqrt(def) * (.6 + .8 * R(W))); if (sev < .004) return null;
   const val = cityValue(t), pop0 = t.pop, lethal = kinds.includes('msl') ? 1.6 : kinds.includes('jet') ? 1.2 : 1;
   t.dmg = (t.dmg || 0) + val * sev; t.pop = Math.max(5, t.pop - pop0 * sev * .14 * lethal);

@@ -266,6 +266,7 @@ function fitCam(city, w, h, dpr) {
 }
 // ── người pixel, xe cộ, tàu điện, đèn đường, hiệu ứng công trình quốc gia ──
 const vehMap = {};
+const TRM = {}; if (typeof Image !== 'undefined') for (const n of ['td-a', 'td-b', 'td2-a', 'td2-b', 'tdco-a', 'tdco-b', 'ga-cho', 'ga-ngam']) { const im = new Image(); im.onload = () => { TRM[n] = im; }; im.src = 'sprites/' + n + '.png?v=1'; }
 function pixPerson(ctx, x, y, c, t, sd, sp) {   // người vẽ bằng từng điểm ảnh, tay chân đung đưa khi đi
   const ph = Math.sin(t * 9 * sp + sd * 6), hue = c * 360, col = `hsl(${hue},55%,52%)`, col2 = `hsl(${hue},45%,32%)`, skin = hr(sd, 1, 5) < .5 ? '#f0c8a0' : '#c89468';
   x = Math.round(x); y = Math.round(y);
@@ -329,35 +330,71 @@ function drawLamp(ctx, gx, gy, t) {
 }
 // ── không kích thành phố: máy bay ném bom, tên lửa, pháo kích, cháy nổ, báo động, dân chạy tán loạn ──
 const atkMap = {};
-function cityAttack(ctx, city, items, t, dt, flagCol) {
-  const A = atkMap[city.id]; if (!A || t > A.until) return;
-  const bs = items.filter(i => i.k === 'b' && !i.ruin); if (!bs.length) return;
+function defOf(W, city) {   // sức phòng thủ trên không của nước chủ thành phố: pháo phòng không và vũ khí đánh chặn
+  const c = W.countries[city.cid], ar = Engine.army(c), st = Engine.A(c).stock || {};
+  return { aa: Math.min(8, Math.ceil(Math.sqrt((ar.art || 0) + (ar.air || 0) + (ar.jet || 0) + (ar.tank || 0) * .5))), ic: Math.min(5, Math.ceil(Math.sqrt((ar.msl || 0) + 2 * (st.w9 || 0)))), shield: (st.w9 || 0) > 0 };
+}
+function drawDefense(ctx, city, D, t, A) {   // ổ pháo phòng không, bệ phóng đánh chặn, ra-đa quanh thành phố
+  if (!D.aa && !D.ic) return;
+  const ex = cityExtent(city), rv = Math.max(4.5, ex.maxD + 1.6);
+  for (let k = 0; k < D.aa + D.ic; k++) {
+    const isIc = k >= D.aa, ang = (k / Math.max(1, D.aa + D.ic)) * 6.283 + city.id, gx = CC + Math.cos(ang) * (rv - 1.2), gy = CC + Math.sin(ang) * (rv - 1.2), p = isoP(gx + .5, gy + .5);
+    D.pos = D.pos || []; D.pos[k] = { x: p[0], y: p[1] - 8, ic: isIc };
+    ctx.fillStyle = '#6a5a3a'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 9, 4, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#8b7a52'; ctx.beginPath(); ctx.ellipse(p[0], p[1] - 1.5, 7, 3, 0, 0, 7); ctx.fill();   // bao cát
+    if (!isIc) { let a = -.9; if (A && A.aim && A.aim[k] != null) a = A.aim[k]; ctx.strokeStyle = '#3a3f4a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(p[0], p[1] - 4); ctx.lineTo(p[0] + Math.cos(a) * 11, p[1] - 4 + Math.sin(a) * 11); ctx.stroke(); ctx.fillStyle = '#555c6a'; ctx.fillRect(p[0] - 3, p[1] - 6, 6, 4); }
+    else { ctx.fillStyle = '#4a5160'; ctx.fillRect(p[0] - 4, p[1] - 7, 8, 5); ctx.strokeStyle = '#c9ced8'; ctx.lineWidth = 2; for (const o of [-2, 2]) { ctx.beginPath(); ctx.moveTo(p[0] + o, p[1] - 6); ctx.lineTo(p[0] + o + 3, p[1] - 14); ctx.stroke(); } if (D.shield && k === D.aa) { ctx.strokeStyle = '#8fa0b4'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p[0], p[1] - 14, 5, Math.PI, 0); ctx.stroke(); ctx.fillStyle = '#e44'; ctx.fillRect(p[0] - 1, p[1] - 15 - (Math.sin(t * 4) > 0 ? 0 : 1), 2, 2); } }
+  }
+}
+function cityAttack(ctx, city, items, t, dt, flagCol, W) {
+  let A = atkMap[city.id]; if (!A) return;
+  const D = A.D || (A.D = defOf(W, city)); if (A.Dt == null || t - A.Dt > 5) { A.Dt = t; const nd = defOf(W, city); nd.pos = D.pos; A.D = Object.assign(D, nd); }
+  drawDefense(ctx, city, D, t, A);
+  if (t > A.until) return;
+  if (!A.zone || A.zoneT !== A.until) { const all = items.filter(i => i.k === 'b'); if (all.length) { const z = all[Math.floor(Math.random() * all.length)]; A.zone = { gx: z.gx, gy: z.gy, r: 2.2 + A.sev * 9 }; A.zoneT = A.until; } }   // mỗi đợt tập kích chỉ nhắm vào một khu vực
+  const bs = items.filter(i => i.k === 'b' && !i.ruin && (!A.zone || Math.hypot(i.gx - A.zone.gx, i.gy - A.zone.gy) <= A.zone.r)); if (!bs.length) return;
+  const pInt = Math.min(.85, (D.aa * .07 + D.ic * .12) * (D.shield ? 1.4 : 1)); A.aim = A.aim || [];
   A.acc += dt * (.9 + A.sev * 14); const kinds = A.kinds && A.kinds.length ? A.kinds : ['jet'];
   while (A.acc > 1) {
-    A.acc--; const k = kinds[Math.floor(Math.random() * kinds.length)], b = bs[Math.floor(Math.random() * bs.length)], p = isoP(b.gx + .5, b.gy + .5), L = Math.random() < .5 ? -1 : 1;
-    if (k === 'jet' || k === 'air' || k === 'uav') A.fx.push({ k: 'plane', x0: p[0] - L * 380, y0: p[1] - 230 - Math.random() * 50, x1: p[0], y1: p[1], dir: L, t0: t, dur: 2.8, dropped: false, uav: k === 'uav' });
-    else if (k === 'msl') A.fx.push({ k: 'msl', x0: p[0] + L * 140, y0: p[1] - 520, x1: p[0], y1: p[1] - 4, t0: t, dur: 1.2 });
-    else A.fx.push({ k: 'shell', x0: p[0] - L * 520, y0: p[1] - 60, x1: p[0], y1: p[1] - 4, t0: t, dur: 1.4, L });
+    A.acc--; const k = kinds[Math.floor(Math.random() * kinds.length)], b = bs[Math.floor(Math.random() * bs.length)], p = isoP(b.gx + .5, b.gy + .5), L = Math.random() < .5 ? -1 : 1, it = Math.random() < pInt;
+    if (k === 'jet' || k === 'air' || k === 'uav') A.fx.push({ key: b.gx + ',' + b.gy, k: 'plane', x0: p[0] - L * 380, y0: p[1] - 230 - Math.random() * 50, x1: p[0], y1: p[1], dir: L, t0: t, dur: 2.8, dropped: false, uav: k === 'uav', int: it });
+    else if (k === 'msl') A.fx.push({ key: b.gx + ',' + b.gy, k: 'msl', x0: p[0] + L * 140, y0: p[1] - 520, x1: p[0], y1: p[1] - 4, t0: t, dur: 1.2, int: it });
+    else A.fx.push({ key: b.gx + ',' + b.gy, k: 'shell', x0: p[0] - L * 520, y0: p[1] - 60, x1: p[0], y1: p[1] - 4, t0: t, dur: 1.4, L, int: it && D.ic > 0 });
   }
   const sizeOf = f => (f.k === 'msl' ? 34 : f.k === 'bomb' ? 26 : 18) * (1 + A.sev * 3);
+  const posOf = (f, u) => f.k === 'plane' ? [f.x0 + (f.x1 + f.dir * 380 - f.x0) * u, f.y0 + Math.sin(u * 3) * 4] : [f.x0 + (f.x1 - f.x0) * u, f.y0 + (f.y1 - f.y0) * u - (f.k === 'shell' ? Math.sin(u * Math.PI) * 120 : 0)];
+  const fire = (gi, tx, ty) => { const g = D.pos && D.pos[gi]; if (!g) return; A.fx.push({ k: 'tracer', x0: g.x, y0: g.y, x1: tx, y1: ty, t0: t, dur: .18 }); A.aim[gi] = Math.atan2(ty - g.y, tx - g.x); };
   for (let i = A.fx.length - 1; i >= 0; i--) {
     const f = A.fx[i], u = (t - f.t0) / f.dur;
     if (f.k === 'plane') {
-      const x = f.x0 + (f.x1 - f.x0) * u * 1.0 + f.dir * 380 * Math.max(0, u - 1) , y = f.y0 + Math.sin(u * 3) * 4, im = typeof SPR !== 'undefined' ? SPR.jet : null, px = f.x0 + (f.x1 + f.dir * 380 - f.x0) * u;
-      if (!f.dropped && px * f.dir >= f.x1 * f.dir) { f.dropped = true; A.fx.push({ k: 'bomb', x0: px, y0: y, x1: f.x1, y1: f.y1, t0: t, dur: .9 }); }
-      if (im) { const wd = 52, hg = im.naturalHeight * wd / im.naturalWidth; ctx.save(); ctx.translate(px, y); if (f.dir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg / 2, wd, hg); ctx.restore(); } else { ctx.fillStyle = '#9aa3b2'; ctx.fillRect(px - 14, y - 3, 28, 6); }
-      ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(px - f.dir * 70, y, 60 * -f.dir * -1 * 0 + 60, 1.5);
-      if (u > 1.2) A.fx.splice(i, 1);
+      const [px, y0] = posOf(f, u); let y = y0, burn = false;
+      if (f.int && u > .38) { burn = true; y += Math.pow((u - .38) * 5, 2) * 28; }
+      if (!f.dropped && !f.int && px * f.dir >= f.x1 * f.dir) { f.dropped = true; A.fx.push({ key: f.key, k: 'bomb', x0: px, y0: y, x1: f.x1, y1: f.y1, t0: t, dur: .9 }); }
+      if (f.int && !f.shot && u > .3) { f.shot = true; for (let g = 0; g < D.aa; g++) setTimeout(() => 0, 0); }
+      if (D.aa && u > .15 && u < .38 && Math.random() < dt * 14) fire(Math.floor(Math.random() * D.aa), px, y0);
+      const im = typeof SPR !== 'undefined' ? SPR.jet : null; ctx.save(); ctx.translate(px, y); if (burn) ctx.rotate(Math.min(.9, (u - .38) * 3) * f.dir); if (f.dir < 0) ctx.scale(-1, 1);
+      if (im) { const wd = 52, hg = im.naturalHeight * wd / im.naturalWidth; ctx.drawImage(im, -wd / 2, -hg / 2, wd, hg); } else { ctx.fillStyle = '#9aa3b2'; ctx.fillRect(-14, -3, 28, 6); } ctx.restore();
+      if (burn) { flamesAt(ctx, px - f.dir * 8, y, t * 2, true, px); if (Math.random() < dt * 12) A.fx.push({ k: 'smk', x: px, y, t0: t }); }
+      if (f.int && y > f.y1 - 6 || (!f.int && u > 1.2)) { A.fx.splice(i, 1); if (f.int) A.fx.push({ k: 'boom', x: px, y: f.y1 - 2, t0: t, R: 36 }, { k: 'fire', x: px, y: f.y1 - 2, t0: t, dur: 8 }); }
     } else if (f.k === 'bomb' || f.k === 'msl' || f.k === 'shell') {
-      if (u >= 1) { A.fx.splice(i, 1); A.fx.push({ k: 'boom', x: f.x1, y: f.y1, t0: t, R: sizeOf(f) }, { k: 'fire', x: f.x1, y: f.y1, t0: t, dur: 22 }); A.shake = t + .35; continue; }
+      if (f.int && f.k !== 'bomb' && u > .55) { const [ix, iy] = posOf(f, .55); A.fx.splice(i, 1); A.fx.push({ k: 'boom', x: ix, y: iy, t0: t, R: 26 }); if (D.ic) { const g = Math.floor(D.aa + Math.random() * D.ic); fire(g, ix, iy); } continue; }
+      if (f.int && f.k === 'msl' && !f.l && u > .25 && D.ic) { f.l = true; const gi = Math.floor(D.aa + Math.random() * D.ic), g = D.pos && D.pos[gi]; if (g) { const [ix, iy] = posOf(f, .55); A.fx.push({ k: 'imsl', x0: g.x, y0: g.y - 8, x1: ix, y1: iy, t0: t, dur: Math.max(.2, f.dur * .3) }); } }
+      if (u >= 1) { A.fx.splice(i, 1); A.fx.push({ k: 'boom', x: f.x1, y: f.y1, t0: t, R: sizeOf(f) }); if (f.key) { A.hit = A.hit || {}; A.hit[f.key] = t; } continue; }   // chỉ chỗ trúng đạn mới cháy
       const x = f.x0 + (f.x1 - f.x0) * u, arc = f.k === 'shell' ? Math.sin(u * Math.PI) * 120 : 0, y = f.y0 + (f.y1 - f.y0) * (f.k === 'bomb' ? u * u : u) - arc, bx = f.x0 + (f.x1 - f.x0) * Math.max(0, u - .1), by = f.y0 + (f.y1 - f.y0) * (f.k === 'bomb' ? Math.max(0, u - .1) ** 2 : Math.max(0, u - .1)) - (f.k === 'shell' ? Math.sin(Math.max(0, u - .1) * Math.PI) * 120 : 0);
       ctx.strokeStyle = f.k === 'msl' ? 'rgba(255,255,255,.8)' : 'rgba(255,200,120,.8)'; ctx.lineWidth = f.k === 'msl' ? 3 : 2; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(x, y); ctx.stroke();
       ctx.fillStyle = f.k === 'bomb' ? '#222' : '#ddd'; ctx.beginPath(); ctx.arc(x, y, f.k === 'msl' ? 3.2 : 2.5, 0, 7); ctx.fill(); if (f.k === 'msl') { ctx.fillStyle = 'rgba(255,150,60,.9)'; ctx.beginPath(); ctx.arc(bx, by, 3.5, 0, 7); ctx.fill(); }
+      if (D.aa && f.k !== 'bomb' && u > .2 && u < .55 && Math.random() < dt * 10) fire(Math.floor(Math.random() * D.aa), x, y);
+    } else if (f.k === 'imsl') {   // tên lửa đánh chặn bay lên
+      if (u >= 1) { A.fx.splice(i, 1); continue; } const x = f.x0 + (f.x1 - f.x0) * u, y = f.y0 + (f.y1 - f.y0) * u, bx = f.x0 + (f.x1 - f.x0) * Math.max(0, u - .25), by = f.y0 + (f.y1 - f.y0) * Math.max(0, u - .25);
+      ctx.strokeStyle = 'rgba(160,220,255,.9)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(x, y); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 7); ctx.fill();
+    } else if (f.k === 'tracer') {
+      if (u >= 1) { A.fx.splice(i, 1); continue; } ctx.strokeStyle = `rgba(255,240,120,${1 - u})`; ctx.lineWidth = 1.6; const a = f.x0 + (f.x1 - f.x0) * Math.min(1, u + .25), b2 = f.y0 + (f.y1 - f.y0) * Math.min(1, u + .25); ctx.beginPath(); ctx.moveTo(f.x0 + (f.x1 - f.x0) * u, f.y0 + (f.y1 - f.y0) * u); ctx.lineTo(a, b2); ctx.stroke();
+    } else if (f.k === 'smk') {
+      if (u > 1.2 * 1) { } const ph = (t - f.t0) / 1.2; if (ph > 1) { A.fx.splice(i, 1); continue; } ctx.fillStyle = `rgba(40,40,44,${.5 - ph * .5})`; ctx.beginPath(); ctx.arc(f.x, f.y - ph * 10, 3 + ph * 6, 0, 7); ctx.fill();
     } else if (f.k === 'boom') {
-      if (u > 1) { A.fx.splice(i, 1); continue; } f.dur = f.dur || 1; const ph = (t - f.t0) / .9; if (ph < 1) { blast(ctx, f.x, f.y, ph, f.R); ctx.fillStyle = `rgba(255,240,200,${.6 - ph})`; ctx.beginPath(); ctx.arc(f.x, f.y, f.R * (.4 + ph * 2), 0, 7); ctx.fill(); } else A.fx.splice(i, 1);
+      const ph = (t - f.t0) / .9; if (ph >= 1) { A.fx.splice(i, 1); continue; } blast(ctx, f.x, f.y, ph, f.R); ctx.fillStyle = `rgba(255,240,200,${.6 - ph})`; ctx.beginPath(); ctx.arc(f.x, f.y, f.R * (.4 + ph * 2), 0, 7); ctx.fill();
     } else if (f.k === 'fire') {
       const ph = (t - f.t0) / f.dur; if (ph > 1) { A.fx.splice(i, 1); continue; } flamesAt(ctx, f.x, f.y, t, ph < .7, f.x);
-      if (Math.random() < dt * 5) ctx.fillStyle = 'rgba(40,40,44,.35)', ctx.beginPath(), ctx.arc(f.x + Math.sin(t * 2 + f.x) * 5, f.y - 26 - ((t - f.t0) * 18 % 40), 5 + ph * 4, 0, 7), ctx.fill();
+      if (Math.random() < dt * 5) { ctx.fillStyle = 'rgba(40,40,44,.35)'; ctx.beginPath(); ctx.arc(f.x + Math.sin(t * 2 + f.x) * 5, f.y - 26 - ((t - f.t0) * 18 % 40), 5 + ph * 4, 0, 7); ctx.fill(); }
     }
   }
 }
@@ -388,13 +425,14 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
       if (city.b.infra >= 2 && x % 5 === 3 && (y % 2 === 0)) { const p = isoP(x + .5, y + .5); ctx.fillStyle = '#e8d88a'; ctx.fillRect(p[0] - 2, p[1] - 1, 4, 2); }
     } else diamond(ctx, x, y, `rgb(${62 + j * 18 | 0},${122 + j * 22 | 0},${66 + j * 10 | 0})`);
   }
+  { const vt = vehMap[city.id]; if (vt && vt.tram) { const ln = vt.tram.lane - 1; ctx.strokeStyle = '#9aa0ab'; ctx.lineWidth = 1.2; for (const o of [.35, .65]) { const a0 = isoP(CC - rv - 1, ln + o), a1 = isoP(CC + rv + 1, ln + o); ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a1[0], a1[1]); ctx.stroke(); } ctx.strokeStyle = 'rgba(80,60,40,.5)'; ctx.lineWidth = 1; for (let x = CC - rv - 1; x <= CC + rv + 1; x += .25) { const a0 = isoP(x, ln + .28), a1 = isoP(x, ln + .72); ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a1[0], a1[1]); ctx.stroke(); } } }
   // danh sách vật thể
   let cval = 0; for (const k in city.b) cval += (city.b[k] || 0) * (Engine.B[k] ? Engine.B[k].cost : 50);
   const dmgR = city.dmg > 0 ? Math.min(.6, city.dmg / Math.max(1, cval) * 4) : 0;
-  const items = [], occ = new Set();
+  const items = [], occ = new Set(), zx = CC + (hr(city.id, 1, 7) - .5) * rv * 1.3, zy = CC + (hr(city.id, 2, 7) - .5) * rv * 1.3;
   for (const ty in city.b) {
     const n = Math.min(city.b[ty], 1500);
-    for (let i = 0; i < n; i++) { const s = slot(lo, ty, i); if (s) { const rr = dmgR > 0 ? hr(s.gx, s.gy, 33) : 9; items.push({ k: 'b', ty, gx: s.gx, gy: s.gy, lv: s.lv, ruin: rr < dmgR ? (rr < dmgR * .35 ? 'fire' : 'ruin') : null }); occ.add(s.gx + s.gy * CN); } }
+    for (let i = 0; i < n; i++) { const s = slot(lo, ty, i); if (s) { const rr = dmgR > 0 ? hr(s.gx, s.gy, 33) : 9, dz = Math.hypot(s.gx - zx, s.gy - zy); items.push({ k: 'b', ty, gx: s.gx, gy: s.gy, lv: s.lv, ruin: rr < dmgR && dz < rv * (.3 + dmgR * 1.6) ? 'ruin' : null }); occ.add(s.gx + s.gy * CN); } }
     let kq = 0;
     for (const q of city.q) if (q.ty === ty) { const s = slot(lo, ty, city.b[ty] + kq++); if (s) { items.push({ k: 's', ty, gx: s.gx, gy: s.gy, prog: (W.day - q.from) / Math.max(1, q.fin - q.from), urg: q.urg, crew: q.crew, nm: Engine.B[ty] ? Engine.B[ty].n : ty, left: Math.max(0, Math.ceil(q.fin - W.day)) }); occ.add(s.gx + s.gy * CN); } }
   }
@@ -422,16 +460,28 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
   }
   stepVehicles(city, dt, rv, W); const vs = vehMap[city.id];
   for (const c of vs.cars) items.push({ k: 'v', gx: c.ax === 0 ? c.pos : c.lane + c.off, gy: c.ax === 0 ? c.lane + c.off : c.pos, c });
-  if (vs.tram) for (let i = 0; i < vs.tram.n; i++) items.push({ k: 'tr', gx: vs.tram.pos - i * vs.tram.dir * .98 + .1, gy: vs.tram.lane - .5 });
+  if (vs.tram) {
+    items.push({ k: 'tr', gx: vs.tram.pos, gy: vs.tram.lane - 1 });
+    for (const dx of [-4, 4]) items.push({ k: 'stn', gx: CC + dx, gy: vs.tram.lane, ty: 'ga-cho' });
+    if ((city.b.infra || 0) >= 8) items.push({ k: 'stn', gx: CC + 1, gy: vs.tram.lane - 2, ty: 'ga-ngam' });
+  }
   items.sort((p, q) => (p.gx + p.gy) - (q.gx + q.gy));
   for (const it of items) {
     if (it.k === 'v') { drawCar(ctx, it.c, t); continue; }
     if (it.k === 'l') { drawLamp(ctx, it.gx, it.gy, t); continue; }
-    if (it.k === 'tr') { if (!it.drawn) { const tr = vs.tram, i = items.filter(q => q.k === 'tr').indexOf(it); const gx = tr.pos - i * tr.dir * .98, gy = tr.lane - .5; box(ctx, gx, gy, 6, '#e6e9ee', .16); box(ctx, gx, gy, 1.7, '#ffe58a', .2, 3.2); const q = isoP(gx + .5, gy + .5); ctx.fillStyle = flag; ctx.fillRect(q[0] - 3, q[1] - 6.5, 6, 1.3); if (i === 0) { const hp = isoP(gx + .5 + tr.dir * .5, gy + .5); ctx.fillStyle = 'rgba(255,245,180,.35)'; ctx.beginPath(); ctx.arc(hp[0], hp[1] - 3, 7, 0, 7); ctx.fill(); } } continue; }
-    if (it.k === 'b') { drawBuilding(ctx, it, st); if (NATIONAL[it.ty] && !it.ruin) nationalFx(ctx, it, t, flag, st); if (it.ruin) { flames(ctx, it.gx, it.gy, t, it.ruin === 'fire'); const pb = (t * .45 + hr(it.gx, it.gy, 5) * 4) % 4, q2 = isoP(it.gx + .5, it.gy + .5); if (pb < .7) blast(ctx, q2[0] + (hr(it.gx, it.gy, 6) - .5) * 20, q2[1] - 16, pb / .7, it.ruin === 'fire' ? 30 : 22); } } else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
+    if (it.k === 'stn') { const im = TRM[it.ty]; if (im) { const p = isoP(it.gx + .5, it.gy + .5), wd = it.ty === 'ga-cho' ? 34 : 30, hg = im.naturalHeight * wd / im.naturalWidth; ctx.drawImage(im, p[0] - wd / 2, p[1] - hg + 6, wd, hg); } continue; }
+    if (it.k === 'tr') { const tr = vs.tram, vint = !MODERN && W.day < 3650, key = vint ? 'tdco' : (tr.n >= 4 ? 'td2' : 'td'), im = TRM[key + (tr.dir > 0 ? '-a' : '-b')]; const p = isoP(it.gx + .5, it.gy + .5);
+      if (im) { const wd = key === 'td2' ? 78 : key === 'tdco' ? 50 : 52, hg = im.naturalHeight * wd / im.naturalWidth; ctx.save(); ctx.translate(p[0], p[1] + 5); if (tr.dir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg + 4, wd, hg); ctx.restore(); }
+      else { box(ctx, it.gx, it.gy, 6, '#e6e9ee', .16); } continue; }
+    if (it.k === 'b') {
+      const AH = atkMap[city.id], hk = AH && AH.hit ? AH.hit[it.gx + ',' + it.gy] : null; let hot = false;
+      if (hk != null) { if (t - hk < 22) { it.ruin = 'fire'; hot = true; } else it.ruin = 'ruin'; }   // trúng bom thì cháy khoảng 20 giây rồi thành phế tích chờ sửa chữa
+      drawBuilding(ctx, it, st); if (NATIONAL[it.ty] && !it.ruin) nationalFx(ctx, it, t, flag, st);
+      if (hot) { flames(ctx, it.gx, it.gy, t, true); const pb = (t * .6 + hr(it.gx, it.gy, 5) * 4) % 3, q2 = isoP(it.gx + .5, it.gy + .5); if (pb < .7) blast(ctx, q2[0] + (hr(it.gx, it.gy, 6) - .5) * 20, q2[1] - 16, pb / .7, 26); }
+    } else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
     else { const p = isoP(it.gx + .5, it.gy + .5); pixPerson(ctx, p[0], p[1], it.a.c, t, it.a.c * 9, it.a.sp * (flee ? 2.2 : 1)); }
   }
-  cityAttack(ctx, city, items, t, dt, flag);
+  cityAttack(ctx, city, items, t, dt, flag, W);
   ctx.restore();
   drawAlarm(ctx, w, h, city, t);
 }

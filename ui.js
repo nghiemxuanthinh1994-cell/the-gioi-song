@@ -161,7 +161,9 @@ cv.addEventListener('click', ev => {
   if (!W) return; const i = cellAt(ev), id = nearCity(i); if (id < 0) return;
   if (W.player < 0) { chooseCountry(W.cities[id].cid); return; }
   if (W.god) { enterGod(W.cities[id].cid); return; }
-  sel = id; setTab('ct');
+  sel = id; const tc = W.cities[id];
+  if (tc.on) { viewC = tc.cid; selCity = id; cam.auto = true; firstCam = true; vbSig = ''; setView('city'); }   // bấm vào nước nào cũng xem được bản đồ thành phố nước đó
+  setTab('ct');
 });
 
 /* ───────── Panel ───────── */
