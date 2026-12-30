@@ -616,11 +616,12 @@ function vpCommand(W, c, w, o) {
 const BLD = { inf: .06, uav: .35, art: .55, ship: .6, air: .9, jet: 1, msl: 1.7 };   // mức phá công trình: súng gậy gần như không hại nhà, bom và tên lửa phá nặng
 const STRIKE = { msl: ['🚀 tên lửa', 6.5, .016], jet: ['✈️ máy bay chiến đấu', 3.6, .010], air: ['🛩️ không quân', 2.6, .008], uav: ['🛸 UAV', 1.2, .004], art: ['💥 pháo binh', 1.7, .005], ship: ['🚢 hạm đội', 2.1, .006], inf: ['🔫 bộ binh', .9, .002] };
 function cityStrike(W, X, Y, t, depth) {
-  const ax = army(X), ay = army(Y); let pw = 0; const kinds = [];
+  const ax = armyVs(W, X, Y), ay = armyVs(W, Y, X); let pw = 0; const kinds = [];
   for (const k in STRIKE) { if (k === 'inf') continue; const n = ax[k] || 0; if (n <= 0) continue; if (depth && (k === 'art' || k === 'ship') && R(W) < .6) continue; pw += STRIKE[k][1] * Math.sqrt(n) * (depth ? .7 : 1); kinds.push(k); }
-  if (!kinds.length && X.troops > 5) { kinds.push('inf'); pw += STRIKE.inf[1] * Math.sqrt(X.troops / 6) * (depth ? .4 : 1); }   // không có vũ khí tầm xa thì bộ binh vẫn đánh vào thành phố
+  const xt = X.troops * kindShare(W, X, Y, 'inf');
+  if (!kinds.length && xt > 5) { kinds.push('inf'); pw += STRIKE.inf[1] * Math.sqrt(xt / 6) * (depth ? .4 : 1); }   // không có vũ khí tầm xa thì bộ binh vẫn đánh vào thành phố
   if (!kinds.length) return null;
-  let pwT = 0, bw = 0, lw = 0; for (const k of kinds) { const wgt = (STRIKE[k][1]) * (k === 'inf' ? Math.sqrt(X.troops / 6) : Math.sqrt(ax[k] || 1)); pwT += wgt; bw += wgt * BLD[k]; lw += wgt * (k === 'inf' ? .45 : k === 'art' ? .8 : 1); }
+  let pwT = 0, bw = 0, lw = 0; for (const k of kinds) { const wgt = (STRIKE[k][1]) * (k === 'inf' ? Math.sqrt(xt / 6) : Math.sqrt(ax[k] || 1)); pwT += wgt; bw += wgt * BLD[k]; lw += wgt * (k === 'inf' ? .45 : k === 'art' ? .8 : 1); }
   const bld = pwT ? bw / pwT : .1, leth = pwT ? lw / pwT : .5;   // trung bình theo tỉ trọng từng loại vũ khí
   const def = 1 + .22 * ((ay.air || 0) + (ay.jet || 0)) + .15 * (ay.msl || 0) + (ay.uav || 0) * .05 + .7 * Math.sqrt(A(Y).stock.w9 || 0) + .05 * (ay.art || 0);
   const sev = Math.min(.32, pw * .011 / Math.sqrt(def) * (.6 + .8 * R(W))); if (sev < .004) return null;
@@ -633,6 +634,25 @@ function cityStrike(W, X, Y, t, depth) {
   logEv(W, `🚨 ${X.name} đánh ${t.name} ${kinds.map(k => STRIKE[k][0].split(' ')[0]).join('')}: −${killed} dân, −${lost} công trình, tê liệt ${Math.round(t.para * 100)}%`, Y.id, isP(W, Y) || isP(W, X));
   return { sev, killed, lost, kinds };
 }
+/* ───────── Phân bổ lực lượng khi một nước đánh nhiều nước cùng lúc ───────── */
+const KIND_N = { inf: '🪖 bộ binh', art: '💥 pháo binh', tank: '🛡️ xe tăng', air: '🛩️ không quân', msl: '🚀 tên lửa', jet: '✈️ máy bay chiến đấu', uav: '🛸 UAV', ship: '🚢 tàu chiến', sub: '🌊 tàu ngầm' };
+const WKIND = { w1: 'inf', w2: 'inf', w3: 'art', w4: 'tank', w5: 'air', w6: 'msl', w7: 'msl', w8: 'msl', w10: 'ship', w11: 'sub', w12: 'jet', w13: 'uav' };
+const warsOf = (W, c) => W.wars.filter(w => w.a === c.id || w.b === c.id);
+// tỉ lệ lực lượng loại k của nước c dùng để đánh nước en: lệnh Chủ tịch (qua Phó Tổng thống) trước, phần còn lại chia theo mức đe dọa của từng đối thủ
+function kindShare(W, c, en, k) {
+  if (k === 'cav') k = 'inf';
+  const ws = warsOf(W, c); if (ws.length <= 1) return 1;
+  const ens = ws.map(w => w.a === c.id ? w.b : w.a); if (!ens.includes(en.id)) return 1;
+  let raw = 0, mine = 0; for (const o of (c.alloc || [])) if ((o.k === k || o.k === 'all') && ens.includes(o.en)) { raw += o.pct / 100; if (o.en === en.id) mine += o.pct / 100; }
+  if (raw > 1) { mine /= raw; raw = 1; }
+  let tot = 0, me = 0; for (const x of ens) { const th = Math.max(1, power(W.countries[x], true)); tot += th; if (x === en.id) me = th; }
+  return Math.max(0, Math.min(1, mine + (1 - raw) * me / tot));
+}
+function armShare(W, c, en) {
+  const a = A(c); let s = 0, t = 0; for (const w of WEAPONS) { if (!w.pow || w.nuke || w.shield || NAVAL.includes(w.id)) continue; const v = w.pow * (a.stock[w.id] || 0); if (!v) continue; t += v; s += v * kindShare(W, c, en, WKIND[w.id] || 'art'); }
+  return t ? s / t : 1;
+}
+function armyVs(W, c, en) { const a = army(c); if (!en) return a; for (const k in a) a[k] = a[k] * kindShare(W, c, en, k); return a; }
 function warTick(W) {
   for (const w of [...W.wars]) {
     const a = W.countries[w.a], b = W.countries[w.b]; warInit(w);
@@ -662,7 +682,7 @@ function warTick(W) {
     let score = 0;
     for (const f of [...w.fr]) {
       const X = f.att === 'a' ? a : b, Y = f.att === 'a' ? b : a, kx = f.att, ky = kx === 'a' ? 'b' : 'a', t = W.cities[f.tid];
-      const nX = Math.max(1, w.fr.length), cX = X.troops * fieldShare(X) / nX, cY = Y.troops * fieldShare(Y) / nX, gY = garrison(W, Y, t);
+      const nX = Math.max(1, w.fr.length), iX = kindShare(W, X, Y, 'inf'), iY = kindShare(W, Y, X, 'inf'), aX = armShare(W, X, Y), aY = armShare(W, Y, X), cX = X.troops * fieldShare(X) / nX * iX, cY = Y.troops * fieldShare(Y) / nX * iY, gY = garrison(W, Y, t);
       const sx = stratOf(X), sy = stratOf(Y);
       // đạn dược / hậu cần
       const tcost = x => 5 * (1 - eff(x, 'troopCost')) * .03;
@@ -674,7 +694,7 @@ function warTick(W) {
       if (supX < 1 && W.day - (X.supWarn || -99) > 60) { X.supWarn = W.day; logEv(W, `⚠️ ${X.name} thiếu ngân sách tiếp tế đạn dược ở mặt trận ${t.name}!`, X.id, isP(W, X)); }
       const mx = 1 + eff(X, 'mil'), my = 1 + eff(Y, 'mil'), stX = .6 + .4 * X.stat.stab / 100, stY = .6 + .4 * Y.stat.stab / 100;
       const ctl = p => Math.max(0, w.sea ? (p === 'a' ? w.sea.p : -w.sea.p) : 0);   // làm chủ biển cộng sức mạnh trên bờ
-      const armX = landArms(X) * fieldShare(X) / nX * (1 + .12 * ctl(kx)), armY = landArms(Y) * (fieldShare(Y) / nX + .15 * (1 - fieldShare(Y))) * (1 + .08 * ctl(ky));
+      const armX = landArms(X) * aX * fieldShare(X) / nX * (1 + .12 * ctl(kx)), armY = landArms(Y) * aY * (fieldShare(Y) / nX + .15 * (1 - fieldShare(Y))) * (1 + .08 * ctl(ky));
       const SX = (cX * mx + armX) * stX * sx.atk * supX * (.85 + .3 * R(W));
       const SY = ((cY + gY) * my + armY) * stY * sy.def * supY * 1.15 * (.85 + .3 * R(W));
       const r = SX / (SX + SY + 1e-9);
@@ -683,7 +703,7 @@ function warTick(W) {
       const hX = Math.min(.55, .12 * ((X.tot && X.tot.Mh) || 0)) * lX, hY = Math.min(.55, .12 * ((Y.tot && Y.tot.Mh) || 0)) * lY;   // bệnh viện quân y cứu thương binh
       X.troops = Math.max(0, X.troops - lX + hX); Y.troops = Math.max(0, Y.troops - lY + hY); w.loss[kx].tr += lX - hX; w.loss[ky].tr += lY - hY;
       for (const [c, l] of [[X, lX], [Y, lY]]) { const cs = W.byC[c.id] || [], P0 = c.tot ? c.tot.P : 1; for (const tt of cs) tt.pop = Math.max(5, tt.pop - l * .35 * tt.pop / P0); }
-      const wlX = weaponLoss(W, X, 1 / nX, .012 + .035 * (1 - r), sx.loss, w.loss[kx]), wlY = weaponLoss(W, Y, 1 / nX, .012 + .035 * r, sy.loss, w.loss[ky]);
+      const wlX = weaponLoss(W, X, aX / nX, .012 + .035 * (1 - r), sx.loss, w.loss[kx]), wlY = weaponLoss(W, Y, aY / nX, .012 + .035 * r, sy.loss, w.loss[ky]);
       f.prog = Math.max(-.3, f.prog + (r - .5) * .9); f.r = r; f.lx = lX; f.ly = lY;
       t.dmg = (t.dmg || 0) + cityValue(t) * (.004 + .014 * r);
       cityStrike(W, X, Y, t, false);
@@ -1539,8 +1559,9 @@ function quote(W, c, mk, text) {
 // Hiểu ý chính của câu giao việc, không đòi khớp từng chữ: nhận ra vũ khí qua tên gọi thường dùng, số lượng và động từ "muốn có / làm ra / lo"
 const WALIAS = [['w7', /bom nguyen tu|bom hat nhan/], ['w8', /nhiet hach/], ['w13', /\buav\b|khong nguoi lai|drone/], ['w12', /may bay chien dau|chien dau co|may bay tiem kich|tiem kich/], ['w5', /may bay nem bom|oanh tac|may bay (?:cua )?nem bom/], ['w9', /la chan|danh chan|phong thu ten lua/], ['w6', /ten lua/], ['w11', /tau ngam/], ['w10', /tau chien|chien ham/], ['w4', /xe tang/], ['w3', /phao binh|\bphao\b|dai bac/], ['w2', /sung hoa mai|sung truong|khau sung/], ['w1', /no lien chau/]];
 const NUMW = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
-function vpIntent(text) {
+function vpIntent(text, W, c) {
   const t = norm(text), out = [];
+  if (W && c && warsOf(W, c).length && (/\b(danh|chong|tan cong|doi pho|phan bo|chia)\b/.test(t) || warsOf(W, c).some(w => t.includes(norm(W.countries[w.a === c.id ? w.b : w.a].name)))) && !/che tao|san xuat|nghien cuu/.test(t)) return String(text);   // lệnh điều quân, không phải chế tạo
   const hit = WALIAS.find(([id, re]) => re.test(t));
   if (hit && !/nghien cuu|thu nghiem|thu vu khi/.test(t.replace(/(?:de|va) (?:lo|chuan bi)/, '')) && /lam|tao|co\b|can|muon|sam|trang bi|che|san xuat|lo\b|mua|xay dung|dung|bo sung|them|ra\b/.test(t)) {
     const m = t.match(/\b(\d{1,3})\b/), nw = t.match(/\b(mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\b\s*(?:chiec|quan|khau|con|bo|lo)?\s/), n = m ? +m[1] : nw ? NUMW[nw[1]] : 1;
@@ -1554,12 +1575,29 @@ function vpIntent(text) {
   if (/phat trien kinh te|lam giau|tang gdp|kinh te manh/.test(t)) s = 'xay 1 nha may. xay 1 cho';
   return s;
 }
+const KALIAS = [['msl', /ten lua/], ['jet', /may bay|chien dau co|tiem kich/], ['air', /may bay|oanh tac|khong quan/], ['uav', /\buav\b|khong nguoi lai|drone/], ['art', /phao/], ['tank', /xe tang|thiet giap/], ['ship', /tau chien|chien ham|hai quan/], ['sub', /tau ngam/], ['inf', /bo binh|ky binh|quan bo|\bquan\b|binh luc|luc luong/]];
+// Lệnh phân bổ lực lượng cho từng mặt trận: "dùng tên lửa đánh nước A", "máy bay chống nước B", "chia 60% quân đánh A, phần còn lại ông tự chia"
+function vpWarOrder(W, c, clause, pend) {
+  const t = norm(clause), ws = warsOf(W, c); if (!ws.length) return null;
+  if (/huy phan bo|xoa phan bo|tu chia het|tu dieu quan het|tu quyet het/.test(t)) { c.alloc = []; return { ok: true, line: 'Đã bỏ mọi phân bổ; tôi tự chia lực lượng theo mức đe dọa của từng đối thủ.' }; }
+  if (/phan (?:con )?lai.*(?:tu chia|tu dieu|tuy|lo)|(?:tu chia|tu dieu).*phan (?:con )?lai/.test(t) && !(pend.kinds.length)) return { ok: true, line: 'Rõ. Phần còn lại tôi tự chia theo mức đe dọa của từng đối thủ.' };
+  const en = ws.map(w => W.countries[w.a === c.id ? w.b : w.a]).find(o => t.includes(norm(o.name)));
+  const kinds = KALIAS.filter(([, re]) => re.test(t)).map(([k]) => k).filter(k => !(k === 'jet' && /nem bom|oanh tac/.test(t) && !/chien dau|tiem kich/.test(t)) && !(k === 'air' && /chien dau|tiem kich/.test(t) && !/nem bom|oanh tac|khong quan/.test(t))).filter(k => !(k === 'inf' && /may bay|tau |ten lua|xe tang|phao|uav/.test(t) && !/bo binh|ky binh|quan bo/.test(t)));
+  const pm = t.match(/(\d{1,3})\s*(%|phan tram)/), pct = pm ? Math.min(100, +pm[1]) : 100;
+  if (!en) { if (kinds.length) { pend.kinds = kinds; pend.pct = pm ? pct : null; return { ok: true, line: null }; } return null; }
+  const ks = kinds.length ? kinds : pend.kinds.length ? pend.kinds : (pm ? ['all'] : []); if (!ks.length) return null;
+  const pp = pm ? pct : pend.pct == null ? 100 : pend.pct; pend.kinds = []; pend.pct = null;
+  c.alloc = (c.alloc || []).filter(o => !(ks.includes(o.k) && o.en === en.id)); for (const k of ks) c.alloc.push({ k, en: en.id, pct: pp });
+  return { ok: true, line: `Đã giao ${ks.map(k => k === 'all' ? 'toàn bộ lực lượng' : KIND_N[k]).join(', ')} ${pp}% đánh ${en.name}.` };
+}
 function decreeVP(W, c, text) {
-  text = vpIntent(text);
+  text = vpIntent(text, W, c);
   if (c.vpVac) return { ok: false, reply: 'Chưa có Phó Tổng thống để nhận việc. Hãy tuyển người ở Chợ nhân tài.' };
   const v = vpOf(c), parts = String(text).split(/[.;\n]+|,\s+|\s+(?:và|va)\s+|\s+(?:rồi|roi)\s+|\s+(?:sau đó|sau do)\s+/i).map(s => s.trim()).filter(Boolean);
   const lines = []; let last = null, lastVerb = '', okN = 0, tot = 0, esc2 = 0;
+  const pend = { kinds: [], pct: null }; let ordN = 0;
   for (let p of parts) {
+    { const wo = vpWarOrder(W, c, p, pend); if (wo) { if (wo.line) { lines.push(`• Chỉ huy: ${wo.line}`); okN++; tot++; ordN++; } continue; } }
     let t = norm(p); const verb = (t.match(/^(xay|khoi cong|lap|nghien cuu|san xuat|che tao|thu nghiem|ky|tang|dat)\b/) || [])[1];
     if (verb) lastVerb = verb; else if (/^\d+\s|^(mot|hai|ba)\s/.test(t) && lastVerb) { p = lastVerb + ' ' + p; t = norm(p); }
     const mk = routeClause(t, last); tot++;
@@ -1570,6 +1608,7 @@ function decreeVP(W, c, text) {
     if (r.fail && r.fail.length) { const ask = escalate(W, c, mk, p, r.fail); if (ask.length) { esc2 += ask.length; lines.push('   ↳ Tôi xin bàn trực tiếp với Chủ tịch (xem mục Góp ý bên dưới).'); } }
   }
   { const rc = vpRec(c); rc.given += tot; rc.done += okN; rc.fail += tot - okN; }
+  if (ordN) { const ws = warsOf(W, c); if (ws.length > 1) lines.push(`   (Phần chưa giao tôi tự chia theo mức đe dọa của ${ws.length} đối thủ.)`); }
   const reply = `Phó Tổng thống ${v.name}: Tôi đã chuyển ${tot} việc tới các bộ, ${okN} việc đã được thực hiện${esc2 ? `, ${esc2} việc cần xin ý kiến Chủ tịch` : ''}.\n${lines.join('\n')}`;
   (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text, reply, ok: okN > 0 }); if (c.mail.length > 30) c.mail.shift();
   return { ok: okN > 0, reply };
@@ -1622,7 +1661,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
-  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
+  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, kindShare, armyVs, warsOf, KIND_N, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
   vpPlan, vpPlans, vpCommand, navPow, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;

@@ -602,12 +602,17 @@ function renderViewbar() {
   if (!W || W.player < 0) { $('#viewbar').innerHTML = ''; vbSig = ''; return; }
   const c = W.countries[viewC] || P, mine = c.id === P.id;
   const prov = W.cities.filter(t => t.cid === c.id);
-  const sig = [view, viewC, selCity, W.countries.map(x => x.dead ? 1 : 0).join(''), prov.map(t => t.id + (t.on ? 'o' : 'x')).join(',')].join('|');
+  const wl = view === 'army' ? E.warsOf(W, c) : [], wen = wl.map(w => w.a === c.id ? w.b : w.a);
+  const sig = [view, viewC, selCity, armyEnemy, wen.join('.'), W.countries.map(x => x.dead ? 1 : 0).join(''), prov.map(t => t.id + (t.on ? 'o' : 'x')).join(',')].join('|');
   if (sig === vbSig) return; vbSig = sig;
   let h = (!mine && !W.god ? `<button data-home="1" class="home" title="Quay về thành phố của nước mình">🏠 Về nước mình</button>` : '') + `<button data-v="world" class="${view === 'world' ? 'on' : ''}">🌍 Thế giới</button><button data-v="city" class="${view === 'city' ? 'on' : ''}">🏙️ Thành phố</button><button data-v="army" class="${view === 'army' ? 'on' : ''}">⚔️ Quân sự</button><button data-v="range" class="${view === 'range' ? 'on' : ''}">💥 Bãi thử</button>`;
   if (view === 'city') {
     for (const t of prov) h += t.on ? `<button data-c="${t.id}" class="${t.id === selCity ? 'on' : ''}">${t.id === c.cap ? '⭐ ' : ''}${t.name}</button>` : (mine ? `<button data-f="${t.id}">＋ ${t.name}</button>` : '');
     h += `<button data-zoom="-1" title="Thu nhỏ">➖</button><button data-zoom="1" title="Phóng to">➕</button><button data-fit="1" title="Tự canh khung">🎯</button>`;
+  }
+  if (view === 'army' && wen.length > 1) {   // mỗi nước đang đánh mình một tab trận đánh riêng
+    const cur = wen.includes(armyEnemy) ? armyEnemy : wen[0];
+    h += wen.map(id => `<button data-aen="${id}" class="${id === cur ? 'on' : ''}" title="Trận đánh với ${W.countries[id].name}">⚔️ ${W.countries[id].name}</button>`).join('');
   }
   if (view !== 'world') h += `<select data-spec="1" title="Xem đế chế của người chơi khác">${W.countries.filter(x => !x.dead).map(x => `<option value="${x.id}" ${x.id === viewC ? 'selected' : ''}>${x.id === P.id ? '★ ' : ''}${x.name}</option>`).join('')}</select>`;
   $('#viewbar').innerHTML = h;
@@ -615,6 +620,7 @@ function renderViewbar() {
 $('#viewbar').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b || !W || !P) return; const d = b.dataset;
   if (d.home) { viewC = P.id; selCity = P.cap; sel = P.cap; cam.auto = true; firstCam = true; vbSig = ''; setView('city'); setTab('ov'); return; }
+  if (d.aen) { armyEnemy = +d.aen; vbSig = ''; return; }
   if (d.v) setView(d.v);
   else if (d.c) { selCity = +d.c; sel = selCity; cam.auto = true; firstCam = true; vbSig = ''; renderViewbar(); }
   else if (d.f) { msg(E.foundCity(W, P, W.cities[+d.f])); vbSig = ''; renderViewbar(); }

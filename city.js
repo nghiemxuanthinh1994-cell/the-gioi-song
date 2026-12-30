@@ -543,6 +543,9 @@ function armyLayout(a, w, sc) {
   // mỗi chủng binh có làn riêng (tỉ lệ theo chiều cao khung) và tối đa số hình hiển thị
   return [['art', .50, 12], ['msl', .50, 4], ['inf', .66, 48], ['cav', .58, 16], ['tank', .76, 10], ['air', .22, 8], ['ship', .90, 5], ['sub', .955, 4], ['jet', .17, 8], ['uav', .3, 6]].filter(l => a[l[0]] > 0).map(([k, ly, mx]) => ({ k, ly, n: Math.min(mx, Math.max(1, Math.ceil(Math.log2(a[k] + 1) * (k === 'inf' ? 5 : 2)))) }));
 }
+let armyEnemy = -1;
+const multi0 = (W, c, en) => en && Engine.warsOf(W, c).length > 1 ? Math.round(c.troops * Engine.kindShare(W, c, en, 'inf')) : 0;
+function setArmyEnemy(id) { armyEnemy = id; }
 function drawArmy(ctx, w, h, W, c, t, hide) {
   if (hide) {   // chưa có tình báo: chỉ thấy màn sương
     const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#26364d'); g.addColorStop(1, '#171f2c'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
@@ -552,8 +555,8 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
     ctx.font = `${14 * sc0}px "Segoe UI"`; ctx.lineWidth = 3; const m = 'Ta chưa nắm được quân số, vũ khí và bãi thử của nước này.', m2 = 'Cử tình báo ở tab Ngoại giao để xem trong 1 năm.';
     ctx.strokeText(m, w / 2, h * .5); ctx.fillText(m, w / 2, h * .5); ctx.strokeText(m2, w / 2, h * .56); ctx.fillText(m2, w / 2, h * .56); return;
   }
-  const E = Engine, T = c.tot, flag = `rgb(${c.color.map(Math.round)})`, sc = Math.min(1.5, Math.max(.75, w / 900)), a = E.army(c);
-  const war = W.wars.find(x => x.a === c.id || x.b === c.id), en = war ? W.countries[war.a === c.id ? war.b : war.a] : null;
+  const E = Engine, T = c.tot, flag = `rgb(${c.color.map(Math.round)})`, sc = Math.min(1.5, Math.max(.75, w / 900));
+  const wl = E.warsOf(W, c), war = wl.find(x => (x.a === c.id ? x.b : x.a) === armyEnemy) || wl[0], en = war ? W.countries[war.a === c.id ? war.b : war.a] : null, a = en ? E.armyVs(W, c, en) : E.army(c);
   // nền
   const sky = ctx.createLinearGradient(0, 0, 0, h * .45); sky.addColorStop(0, '#2d4a6e'); sky.addColorStop(1, en ? '#a3735a' : '#c9b78a'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
   const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6); if (typeof btGround === 'function') btGround(ctx, w, h, sc, !en);
@@ -638,7 +641,7 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   };
   draw(null, 1, flag, 0, a);
   if (en) {
-    const ea = E.army(en); draw(null, -1, `rgb(${en.color.map(Math.round)})`, 150, ea);
+    const ea = E.armyVs(W, en, c); draw(null, -1, `rgb(${en.color.map(Math.round)})`, 150, ea);
     { const pa0 = E.power(c, false), pb0 = E.power(en, true); drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flag, `rgb(${en.color.map(Math.round)})`, frontX, pa0 / (pa0 + pb0 + 1e-9) , pb0 / (pa0 + pb0 + 1e-9)); }
     ctx.strokeStyle = '#ff5a4a99'; ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(frontX, h * .42); ctx.lineTo(frontX, h - 14); ctx.stroke(); ctx.setLineDash([]);
     ctx.font = `700 ${16 * sc}px "Segoe UI"`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4;
@@ -648,9 +651,9 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   } else { ctx.font = `${13 * sc}px "Segoe UI"`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffffffcc'; ctx.fillText('🕊️ Đang hòa bình — quân đội diễu hành, huấn luyện', w / 2, 56 * sc); }
   // chú thích biên chế
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4; ctx.font = `700 ${15 * sc}px "Segoe UI"`;
-  const l1 = `⚔️ ${c.name}: ${Math.round(c.troops)} quân · ${T.Ba} doanh trại · sức mạnh ${Math.round(E.power(c, false))}`;
+  const l1 = `⚔️ ${c.name}: ${Math.round(c.troops)} quân${multi0(W, c, en) ? ' (' + multi0(W, c, en) + ' ở trận này)' : ''} · ${T.Ba} doanh trại · sức mạnh ${Math.round(E.power(c, false))}`;
   ctx.strokeText(l1, 14, 76 * sc); ctx.fillText(l1, 14, 76 * sc);
-  ctx.font = `${12 * sc}px "Segoe UI"`; ctx.lineWidth = 3; const parts = Object.keys(UNIT_NAME).filter(k => a[k] > 0).map(k => `${UNIT_NAME[k]} ${a[k]}`).join(' · ') || 'Chưa có quân';
+  ctx.font = `${12 * sc}px "Segoe UI"`; ctx.lineWidth = 3; const multi = en && E.warsOf(W, c).length > 1, parts = (multi ? '🎯 Giao cho trận này: ' : '') + (Object.keys(UNIT_NAME).filter(k => Math.round(a[k]) > 0).map(k => `${UNIT_NAME[k]} ${Math.round(a[k])}`).join(' · ') || 'Chưa có quân');
   ctx.strokeText(parts, 14, 94 * sc); ctx.fillText(parts, 14, 94 * sc);
 }
 
