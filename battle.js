@@ -133,7 +133,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
         }
       } else {
         if (td > 12 * sc) { s.st = 'adv'; const sp = 40 * sc * dt; s.x += dirx * sp; s.y += (tg.y - s.y) * Math.min(1, dt * 1.5); }
-        else { s.st = 'fight'; s.cd -= dt; if (s.cd <= 0) { s.cd = .6 + Math.random() * .5; if (Math.random() < .38 * (.7 + .6 * strength)) { tg.hp -= 14 + Math.random() * 24; tg.hurt = t; Bt.fx.push({ k: 'spark', x: tg.x, y: tg.y - 8, t0: t }); btHit(Bt, tg, E, S, t); } } }
+        else { s.st = 'fight'; s.cd -= dt; if (s.cd <= 0) { s.cd = .6 + Math.random() * .5; if (Math.random() < .38 * (.7 + .6 * strength)) { tg.hp -= 14 + Math.random() * 24; tg.hurt = t; btHit(Bt, tg, E, S, t); } } }
       }
       s.cover = s.cover === undefined ? null : s.cover;
     }

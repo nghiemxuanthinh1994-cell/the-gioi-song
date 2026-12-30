@@ -538,14 +538,17 @@ function introModal() {
   <p><b>Chọn chế độ</b></p>
   <div class="row"><label><input type="radio" name="gm" value="solo" checked> 🎮 <b>Một mình</b>: đứng đầu một nước, 23 nước còn lại do máy</label></div>
   <div class="row"><label><input type="radio" name="gm" value="god"> 👁️ <b>Thần</b>: nắm máy chủ thế giới, xem các nước xây dựng, ban phúc hoặc giáng thiên tai</label></div>
+  <p><b>Cấp độ bot máy</b></p>
+  ${E.LEVELS.map((l, i) => `<div class="row"><label><input type="radio" name="lv" value="${i}"${i === 1 ? ' checked' : ''}> ${l.ico} <b>${l.n}</b>: ${l.d}</label></div>`).join('')}
   <p><label>Tên nhân vật chính<br><input type="text" id="inName" value="Chủ tịch" maxlength="24"></label></p>
   <p><label>Mã thế giới (seed)<br><input type="number" id="inSeed" value="${Math.floor(Math.random() * 90000) + 1000}"></label></p>
   <div class="row"><button class="pri" id="mGo">🌱 Tạo thế giới</button>${has ? '<button id="mCont">▶ Tiếp tục bản đã lưu</button>' : ''}</div>`);
-  $('#mGo').onclick = () => { const nm = $('#inName').value.trim() || 'Chủ tịch'; localStorage.setItem('tgs_name', nm); startWorld(+$('#inSeed').value || 2027, document.querySelector('input[name=gm]:checked').value === 'god'); };
+  $('#mGo').onclick = () => { const nm = $('#inName').value.trim() || 'Chủ tịch'; localStorage.setItem('tgs_name', nm); LVL_PICK = +(document.querySelector('input[name=lv]:checked') || { value: 1 }).value; startWorld(+$('#inSeed').value || 2027, document.querySelector('input[name=gm]:checked').value === 'god'); };
   if (has) $('#mCont').onclick = loadGame;
 }
+let LVL_PICK = 1;
 function startWorld(seed, god) {
-  W = E.newWorld(seed); P = null; acc = 0; sel = -1; lastToast = W.lid; W.speed = GAME_SPEED; view = 'world'; hideModal();
+  W = E.newWorld(seed); W.lvl = LVL_PICK; P = null; acc = 0; sel = -1; lastToast = W.lid; W.speed = GAME_SPEED; view = 'world'; hideModal();
   $('#banner').style.display = 'block'; $('#banner').textContent = '👆 Nhấp vào một quốc gia trên bản đồ để đứng đầu';
   resize(); paintBase(); renderTabs(); renderPanel(); renderSpeed();
   if (god) { E.begin(W, 0, 'Thần', true); $('#banner').style.display = 'none'; enterGod(0); toast('Chế độ Thần: chọn nước ở danh sách thả xuống hoặc nhấp vào bản đồ để xem.'); }

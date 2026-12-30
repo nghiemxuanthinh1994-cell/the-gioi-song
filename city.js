@@ -327,6 +327,48 @@ function drawLamp(ctx, gx, gy, t) {
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(p[0], p[1] - 9, 1, p[0], p[1] - 9, 11); g.addColorStop(0, 'rgba(255,225,140,.6)'); g.addColorStop(1, 'rgba(255,225,140,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1] - 9, 11, 0, 7); ctx.fill(); ctx.restore();
   ctx.fillStyle = '#fff3b0'; ctx.fillRect(p[0] - 1, p[1] - 10, 2, 2);
 }
+// ── không kích thành phố: máy bay ném bom, tên lửa, pháo kích, cháy nổ, báo động, dân chạy tán loạn ──
+const atkMap = {};
+function cityAttack(ctx, city, items, t, dt, flagCol) {
+  const A = atkMap[city.id]; if (!A || t > A.until) return;
+  const bs = items.filter(i => i.k === 'b' && !i.ruin); if (!bs.length) return;
+  A.acc += dt * (.9 + A.sev * 14); const kinds = A.kinds && A.kinds.length ? A.kinds : ['jet'];
+  while (A.acc > 1) {
+    A.acc--; const k = kinds[Math.floor(Math.random() * kinds.length)], b = bs[Math.floor(Math.random() * bs.length)], p = isoP(b.gx + .5, b.gy + .5), L = Math.random() < .5 ? -1 : 1;
+    if (k === 'jet' || k === 'air' || k === 'uav') A.fx.push({ k: 'plane', x0: p[0] - L * 380, y0: p[1] - 230 - Math.random() * 50, x1: p[0], y1: p[1], dir: L, t0: t, dur: 2.8, dropped: false, uav: k === 'uav' });
+    else if (k === 'msl') A.fx.push({ k: 'msl', x0: p[0] + L * 140, y0: p[1] - 520, x1: p[0], y1: p[1] - 4, t0: t, dur: 1.2 });
+    else A.fx.push({ k: 'shell', x0: p[0] - L * 520, y0: p[1] - 60, x1: p[0], y1: p[1] - 4, t0: t, dur: 1.4, L });
+  }
+  const sizeOf = f => (f.k === 'msl' ? 34 : f.k === 'bomb' ? 26 : 18) * (1 + A.sev * 3);
+  for (let i = A.fx.length - 1; i >= 0; i--) {
+    const f = A.fx[i], u = (t - f.t0) / f.dur;
+    if (f.k === 'plane') {
+      const x = f.x0 + (f.x1 - f.x0) * u * 1.0 + f.dir * 380 * Math.max(0, u - 1) , y = f.y0 + Math.sin(u * 3) * 4, im = typeof SPR !== 'undefined' ? SPR.jet : null, px = f.x0 + (f.x1 + f.dir * 380 - f.x0) * u;
+      if (!f.dropped && px * f.dir >= f.x1 * f.dir) { f.dropped = true; A.fx.push({ k: 'bomb', x0: px, y0: y, x1: f.x1, y1: f.y1, t0: t, dur: .9 }); }
+      if (im) { const wd = 52, hg = im.naturalHeight * wd / im.naturalWidth; ctx.save(); ctx.translate(px, y); if (f.dir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg / 2, wd, hg); ctx.restore(); } else { ctx.fillStyle = '#9aa3b2'; ctx.fillRect(px - 14, y - 3, 28, 6); }
+      ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(px - f.dir * 70, y, 60 * -f.dir * -1 * 0 + 60, 1.5);
+      if (u > 1.2) A.fx.splice(i, 1);
+    } else if (f.k === 'bomb' || f.k === 'msl' || f.k === 'shell') {
+      if (u >= 1) { A.fx.splice(i, 1); A.fx.push({ k: 'boom', x: f.x1, y: f.y1, t0: t, R: sizeOf(f) }, { k: 'fire', x: f.x1, y: f.y1, t0: t, dur: 22 }); A.shake = t + .35; continue; }
+      const x = f.x0 + (f.x1 - f.x0) * u, arc = f.k === 'shell' ? Math.sin(u * Math.PI) * 120 : 0, y = f.y0 + (f.y1 - f.y0) * (f.k === 'bomb' ? u * u : u) - arc, bx = f.x0 + (f.x1 - f.x0) * Math.max(0, u - .1), by = f.y0 + (f.y1 - f.y0) * (f.k === 'bomb' ? Math.max(0, u - .1) ** 2 : Math.max(0, u - .1)) - (f.k === 'shell' ? Math.sin(Math.max(0, u - .1) * Math.PI) * 120 : 0);
+      ctx.strokeStyle = f.k === 'msl' ? 'rgba(255,255,255,.8)' : 'rgba(255,200,120,.8)'; ctx.lineWidth = f.k === 'msl' ? 3 : 2; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(x, y); ctx.stroke();
+      ctx.fillStyle = f.k === 'bomb' ? '#222' : '#ddd'; ctx.beginPath(); ctx.arc(x, y, f.k === 'msl' ? 3.2 : 2.5, 0, 7); ctx.fill(); if (f.k === 'msl') { ctx.fillStyle = 'rgba(255,150,60,.9)'; ctx.beginPath(); ctx.arc(bx, by, 3.5, 0, 7); ctx.fill(); }
+    } else if (f.k === 'boom') {
+      if (u > 1) { A.fx.splice(i, 1); continue; } f.dur = f.dur || 1; const ph = (t - f.t0) / .9; if (ph < 1) { blast(ctx, f.x, f.y, ph, f.R); ctx.fillStyle = `rgba(255,240,200,${.6 - ph})`; ctx.beginPath(); ctx.arc(f.x, f.y, f.R * (.4 + ph * 2), 0, 7); ctx.fill(); } else A.fx.splice(i, 1);
+    } else if (f.k === 'fire') {
+      const ph = (t - f.t0) / f.dur; if (ph > 1) { A.fx.splice(i, 1); continue; } flamesAt(ctx, f.x, f.y, t, ph < .7, f.x);
+      if (Math.random() < dt * 5) ctx.fillStyle = 'rgba(40,40,44,.35)', ctx.beginPath(), ctx.arc(f.x + Math.sin(t * 2 + f.x) * 5, f.y - 26 - ((t - f.t0) * 18 % 40), 5 + ph * 4, 0, 7), ctx.fill();
+    }
+  }
+}
+function drawAlarm(ctx, w, h, city, t) {
+  const A = atkMap[city.id]; if (!A || t > A.until) return;
+  const pul = .5 + .5 * Math.sin(t * 7), g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .3, w / 2, h / 2, Math.max(w, h) * .75); g.addColorStop(0, 'rgba(255,0,0,0)'); g.addColorStop(1, `rgba(255,30,30,${.18 + .25 * pul})`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = `rgba(190,20,20,${.78 + .2 * pul})`; ctx.fillRect(0, 48, w, 22); ctx.fillStyle = '#fff'; ctx.font = '700 13px "Segoe UI"'; ctx.textAlign = 'center';
+  const kinds = (A.kinds || []).map(k => ({ msl: 'TÊN LỬA', jet: 'MÁY BAY', air: 'KHÔNG KÍCH', uav: 'UAV', art: 'PHÁO KÍCH', ship: 'HẢI PHÁO' }[k] || k));
+  ctx.fillText('🚨 BÁO ĐỘNG TOÀN THÀNH PHỐ — ' + (kinds.join(' · ') || 'TẤN CÔNG'), w / 2, 63);
+  ctx.textAlign = 'left';
+}
 function drawCity(ctx, w, h, W, city, t, cam, dt) {
   MODERN = W.day >= 5475;
   setSize(city);
@@ -361,6 +403,9 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     if (r < .3 && (Math.hypot(x - CC, y - CC) > rv - 1 || r < .08)) items.push({ k: 't', gx: x, gy: y, v: hr(x, y, 4) });
   }
   // người đi trên đường
+  { let A = atkMap[city.id]; if (!A) A = atkMap[city.id] = { until: 0, acc: 0, fx: [], sev: 0, kinds: [], last: city.alarm };
+    if (city.alarm != null && city.alarm !== A.last) { A.last = city.alarm; A.until = t + 14; A.sev = city.hitS || .05; A.kinds = city.hitK || ['jet']; } }
+  const flee = atkMap[city.id] && t < atkMap[city.id].until;
   let ag = agentsMap[city.id]; if (!ag) ag = agentsMap[city.id] = [];
   const want = city.pop <= 12 ? Math.round(city.pop) : Math.min(90, Math.round(12 + Math.sqrt(city.pop - 12) * 3));
   while (ag.length < want) ag.push({ x: CC + .5, y: CC + .5, tx: CC + .5, ty: CC + .5, c: hr(ag.length, city.id, 2), sp: .7 + hr(ag.length, 3, 3) * .7 });
@@ -372,7 +417,7 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
       const ix = Math.round(a.x - .5), iy = Math.round(a.y - .5), opts = [];
       for (const [dx, dy] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) { const nx = ix + dx, ny = iy + dy; if (lat.includes(nx) && lat.includes(ny) && Math.hypot(nx - CC, ny - CC) <= rv + .5) opts.push([nx, ny]); }
       const o = opts.length ? opts[Math.floor(Math.random() * opts.length)] : [CC, CC]; a.tx = o[0] + .5; a.ty = o[1] + .5;
-    } else { const s = Math.min(dist, a.sp * dt * (W.speed > 30 ? 3 : 1)); a.x += ddx / dist * s; a.y += ddy / dist * s; }
+    } else { const s = Math.min(dist, a.sp * dt * (W.speed > 30 ? 3 : 1) * (flee ? 3 : 1)); a.x += ddx / dist * s; a.y += ddy / dist * s; }
     items.push({ k: 'a', gx: a.x - .5, gy: a.y - .5, a });
   }
   stepVehicles(city, dt, rv, W); const vs = vehMap[city.id];
@@ -384,9 +429,11 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     if (it.k === 'l') { drawLamp(ctx, it.gx, it.gy, t); continue; }
     if (it.k === 'tr') { if (!it.drawn) { const tr = vs.tram, i = items.filter(q => q.k === 'tr').indexOf(it); const gx = tr.pos - i * tr.dir * .98, gy = tr.lane - .5; box(ctx, gx, gy, 6, '#e6e9ee', .16); box(ctx, gx, gy, 1.7, '#ffe58a', .2, 3.2); const q = isoP(gx + .5, gy + .5); ctx.fillStyle = flag; ctx.fillRect(q[0] - 3, q[1] - 6.5, 6, 1.3); if (i === 0) { const hp = isoP(gx + .5 + tr.dir * .5, gy + .5); ctx.fillStyle = 'rgba(255,245,180,.35)'; ctx.beginPath(); ctx.arc(hp[0], hp[1] - 3, 7, 0, 7); ctx.fill(); } } continue; }
     if (it.k === 'b') { drawBuilding(ctx, it, st); if (NATIONAL[it.ty] && !it.ruin) nationalFx(ctx, it, t, flag, st); if (it.ruin) { flames(ctx, it.gx, it.gy, t, it.ruin === 'fire'); const pb = (t * .45 + hr(it.gx, it.gy, 5) * 4) % 4, q2 = isoP(it.gx + .5, it.gy + .5); if (pb < .7) blast(ctx, q2[0] + (hr(it.gx, it.gy, 6) - .5) * 20, q2[1] - 16, pb / .7, it.ruin === 'fire' ? 30 : 22); } } else if (it.k === 's') drawSite(ctx, it, st); else if (it.k === 't') drawTree(ctx, it.gx, it.gy, it.v);
-    else { const p = isoP(it.gx + .5, it.gy + .5); pixPerson(ctx, p[0], p[1], it.a.c, t, it.a.c * 9, it.a.sp); }
+    else { const p = isoP(it.gx + .5, it.gy + .5); pixPerson(ctx, p[0], p[1], it.a.c, t, it.a.c * 9, it.a.sp * (flee ? 2.2 : 1)); }
   }
+  cityAttack(ctx, city, items, t, dt, flag);
   ctx.restore();
+  drawAlarm(ctx, w, h, city, t);
 }
 
 /* ───── khu quân sự: các chủng binh di chuyển ───── */
@@ -519,9 +566,6 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
     const ea = E.army(en); draw(null, -1, `rgb(${en.color.map(Math.round)})`, 150, ea);
     { const pa0 = E.power(c, false), pb0 = E.power(en, true); drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flag, `rgb(${en.color.map(Math.round)})`, frontX, pa0 / (pa0 + pb0 + 1e-9) , pb0 / (pa0 + pb0 + 1e-9)); }
     ctx.strokeStyle = '#ff5a4a99'; ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(frontX, h * .42); ctx.lineTo(frontX, h - 14); ctx.stroke(); ctx.setLineDash([]);
-    for (let k = 0; k < 18; k++) { const px = frontX + (hr(k, Math.floor(t * 5), 1) - .5) * 110 * sc, py = h * .55 + hr(k, Math.floor(t * 5), 2) * h * .3; ctx.fillStyle = k % 2 ? '#ffd35a' : '#ff7a3a'; ctx.beginPath(); ctx.arc(px, py, 1.5 + hr(k, Math.floor(t * 5), 3) * 3, 0, 7); ctx.fill(); }
-    for (let k = 0; k < 5; k++) { const per = 2.4 + k * .55, ph = ((t + k * 1.3) % per) / .9, seedk = Math.floor((t + k * 1.3) / per); blast(ctx, frontX + (hr(seedk, k, 11) - .5) * 360 * sc, h * (.5 + hr(seedk, k, 12) * .32), ph, 38 * sc); }
-    for (let k = 0; k < 4; k++) { const fx = frontX + (k - 1.5) * 90 * sc + Math.sin(k * 7) * 30, fy = h * (.6 + .06 * k); flamesAt(ctx, fx, fy, t + k, true, k * 13); }
     ctx.font = `700 ${16 * sc}px "Segoe UI"`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 4;
     const lab = `⚔️ Chiến tranh với ${en.name}`; ctx.strokeText(lab, w / 2, 56 * sc); ctx.fillText(lab, w / 2, 56 * sc);
     const sc2 = war.a === c.id ? war.score : -war.score, bw = 200 * sc, bx = w / 2 - bw / 2;
