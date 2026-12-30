@@ -613,19 +613,22 @@ function vpCommand(W, c, w, o) {
     if (n < c.wpeak[wp.id] * .5 && !(c.plans || []).some(p => p.id === wp.id && !p.done)) { const lack = Math.ceil((c.wpeak[wp.id] - n) / 2); vpPlan(W, c, wp.id, lack, a.have[wp.id]); logEv(W, `🏭 ${v.name} tự đặt chế tạo bù ${lack} ${wp.n} đã mất ngoài mặt trận.`, c.id, true); } }
 }
 // Không kích, pháo kích, tên lửa vào thành phố: phá công trình, giết dân, làm tê liệt kinh tế, gây hỏa hoạn và báo động
+const BLD = { inf: .06, uav: .35, art: .55, ship: .6, air: .9, jet: 1, msl: 1.7 };   // mức phá công trình: súng gậy gần như không hại nhà, bom và tên lửa phá nặng
 const STRIKE = { msl: ['🚀 tên lửa', 6.5, .016], jet: ['✈️ máy bay chiến đấu', 3.6, .010], air: ['🛩️ không quân', 2.6, .008], uav: ['🛸 UAV', 1.2, .004], art: ['💥 pháo binh', 1.7, .005], ship: ['🚢 hạm đội', 2.1, .006], inf: ['🔫 bộ binh', .9, .002] };
 function cityStrike(W, X, Y, t, depth) {
   const ax = army(X), ay = army(Y); let pw = 0; const kinds = [];
   for (const k in STRIKE) { if (k === 'inf') continue; const n = ax[k] || 0; if (n <= 0) continue; if (depth && (k === 'art' || k === 'ship') && R(W) < .6) continue; pw += STRIKE[k][1] * Math.sqrt(n) * (depth ? .7 : 1); kinds.push(k); }
   if (!kinds.length && X.troops > 5) { kinds.push('inf'); pw += STRIKE.inf[1] * Math.sqrt(X.troops / 6) * (depth ? .4 : 1); }   // không có vũ khí tầm xa thì bộ binh vẫn đánh vào thành phố
   if (!kinds.length) return null;
+  let pwT = 0, bw = 0, lw = 0; for (const k of kinds) { const wgt = (STRIKE[k][1]) * (k === 'inf' ? Math.sqrt(X.troops / 6) : Math.sqrt(ax[k] || 1)); pwT += wgt; bw += wgt * BLD[k]; lw += wgt * (k === 'inf' ? .45 : k === 'art' ? .8 : 1); }
+  const bld = pwT ? bw / pwT : .1, leth = pwT ? lw / pwT : .5;   // trung bình theo tỉ trọng từng loại vũ khí
   const def = 1 + .22 * ((ay.air || 0) + (ay.jet || 0)) + .15 * (ay.msl || 0) + (ay.uav || 0) * .05 + .7 * Math.sqrt(A(Y).stock.w9 || 0) + .05 * (ay.art || 0);
   const sev = Math.min(.32, pw * .011 / Math.sqrt(def) * (.6 + .8 * R(W))); if (sev < .004) return null;
-  const val = cityValue(t), pop0 = t.pop, lethal = kinds.includes('msl') ? 1.6 : kinds.includes('jet') ? 1.2 : 1;
-  t.dmg = (t.dmg || 0) + val * sev; t.pop = Math.max(5, t.pop - pop0 * sev * .14 * lethal);
-  let lost = 0; for (const k of BKEYS) { const n = t.b[k] || 0; if (n <= 0) continue; const l = Math.min(n, Math.floor(n * sev * .22 + R(W))); if (l > 0 && k !== 'house') { t.b[k] = n - l; lost += l; } else if (l > 0) { t.b[k] = n - Math.ceil(l * .5); lost += Math.ceil(l * .5); } }
-  t.q = (t.q || []).filter(() => R(W) > sev);   // công trường đang xây bị phá một phần
-  t.para = Math.min(.9, (t.para || 0) + sev * 1.8 * (kinds.length === 1 && kinds[0] === 'inf' ? .3 : 1)); t.alarm = W.day; t.hitK = kinds; t.hitS = sev;
+  const val = cityValue(t), pop0 = t.pop, lethal = (kinds.includes('msl') ? 1.6 : kinds.includes('jet') ? 1.2 : 1) * leth;
+  t.dmg = (t.dmg || 0) + val * sev * (.15 + .85 * Math.min(1, bld)); t.pop = Math.max(5, t.pop - pop0 * sev * .14 * lethal);
+  let lost = 0; for (const k of BKEYS) { const n = t.b[k] || 0; if (n <= 0) continue; const l = Math.min(n, Math.floor(n * sev * .22 * bld + (R(W) < bld * .6 ? R(W) : 0))); if (l > 0 && k !== 'house') { t.b[k] = n - l; lost += l; } else if (l > 0) { t.b[k] = n - Math.ceil(l * .5); lost += Math.ceil(l * .5); } }
+  t.q = (t.q || []).filter(() => R(W) > sev * bld);   // công trường đang xây bị phá một phần
+  t.para = Math.min(.9, (t.para || 0) + sev * 1.8 * (.2 + .8 * Math.min(1, bld))); t.alarm = W.day; t.hitK = kinds; t.hitS = sev;
   const killed = Math.round(pop0 - t.pop);
   logEv(W, `🚨 ${X.name} tấn công ${t.name} bằng ${kinds.map(k => STRIKE[k][0]).join(', ')}: ${killed} dân thiệt mạng, ${lost} công trình bị phá, kinh tế tê liệt ${Math.round(t.para * 100)}%.`, Y.id, isP(W, Y) || isP(W, X));
   return { sev, killed, lost, kinds };
