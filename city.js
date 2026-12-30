@@ -288,14 +288,33 @@ function stepVehicles(city, dt, rv, W) {
   if (inf >= 5 && lanes.length) { const ln = lanes.reduce((p, q) => Math.abs(q - CC) < Math.abs(p - CC) ? q : p, lanes[0]); if (!vs.tram) vs.tram = { lane: ln + 1, pos: lo, dir: 1, n: inf >= 12 ? 4 : 3 }; const tr = vs.tram; tr.n = inf >= 12 ? 4 : 3; tr.pos += tr.dir * 2.2 * dt * (W.speed > 30 ? 3 : 1); if (tr.pos > hi + tr.n) tr.dir = -1; if (tr.pos < lo - tr.n) tr.dir = 1; } else vs.tram = null;
 }
 const CARIMG = {}; if (typeof Image !== 'undefined') for (const n of ['do', 'xanh', 'taxi', 'tai']) for (const v of ['a', 'b']) { const im = new Image(); im.onload = () => { CARIMG[n + v] = im; }; im.src = 'sprites/xe-' + n + '-' + v + '.png?v=1'; }
+for (const n of ['ch', 'cs']) for (const v of ['a', 'b']) if (typeof Image !== 'undefined') { const im = new Image(); im.onload = () => { CARIMG[n + v] = im; }; im.src = 'sprites/' + n + '-' + v + '.png?v=1'; }
+function stepEmergency(city, dt, rv, W, t, alarm, sev) {   // xe cứu hỏa chạy tới đám cháy, xe công an tuần tra khi có báo động
+  const vs = vehMap[city.id]; if (!vs) return; const em = vs.em || (vs.em = []), A = atkMap[city.id], lat = []; for (let v = 3; v < CN - 2; v += 5) lat.push(v);
+  const lanes = lat.filter(v => Math.abs(v - CC) <= rv - .5); if (!lanes.length) return; const lo = CC - rv - 1, hi = CC + rv + 1, sp = W.speed > 30 ? 3 : 1;
+  const fires = A && A.hit ? Object.entries(A.hit).filter(([, v]) => t - v < 22).map(([k]) => k.split(',').map(Number)) : [];
+  const nf = Math.min(3, fires.length), np = alarm ? Math.min(5, 2 + Math.floor(sev * 12)) : 0;
+  for (const e of em) if (e.em === 'fire' && e.tgt && !fires.some(f => f[0] === e.tgt[0] && f[1] === e.tgt[1])) { e.tgt = null; e.leave = true; }
+  const have = em.filter(e => e.em === 'fire' && !e.leave).length;
+  for (let i = have; i < nf && em.filter(e => e.em === 'fire').length < 5; i++) { const f = fires.find(f => !em.some(e => e.tgt && e.tgt[0] === f[0] && e.tgt[1] === f[1])); if (!f) break; const lane = lanes.reduce((p, q) => Math.abs(q - f[1]) < Math.abs(p - f[1]) ? q : p, lanes[0]); em.push({ em: 'fire', ax: 0, lane, pos: lo, dir: 1, sp: 5, tgt: f, off: .18, id: Math.random() }); }
+  const pc = em.filter(e => e.em === 'police' && !e.leave).length;
+  for (let i = pc; i < np; i++) em.push({ em: 'police', ax: i % 2, lane: lanes[Math.floor(Math.random() * lanes.length)], pos: lo, dir: 1, sp: 4 + Math.random() * 1.5, off: i % 2 ? -.18 : .18, id: Math.random() });
+  if (!alarm) for (const e of em) if (e.em === 'police') e.leave = true;
+  for (let i = em.length - 1; i >= 0; i--) { const e = em[i];
+    if (e.em === 'fire' && e.tgt && !e.leave) { const d = e.tgt[0] - e.pos; if (Math.abs(d) < .7) { e.park = true; } else { e.park = false; e.dir = Math.sign(d) || 1; e.pos += e.dir * e.sp * dt * sp; } }
+    else { e.pos += e.dir * e.sp * dt * sp; if (e.leave && (e.pos > hi + 1 || e.pos < lo - 1)) { em.splice(i, 1); continue; } if (!e.leave && e.pos > hi) { e.pos = lo; e.lane = lanes[Math.floor(Math.random() * lanes.length)]; } if (e.leave && e.dir < 0 === false && e.pos < hi) e.dir = 1; } }
+}
 function drawCar(ctx, c, t) {
-  const kind = c.truck ? 'tai' : c.kind;
+  const kind = c.em ? (c.em === 'fire' ? 'ch' : 'cs') : c.truck ? 'tai' : c.kind;
   // trục x: dir+ = xuống-phải (a), dir- = lên-trái (b lật); trục y: dir+ = xuống-trái (a lật), dir- = lên-phải (b)
   const vf = c.ax === 0 ? (c.dir > 0 ? ['a', 0] : ['b', 1]) : (c.dir > 0 ? ['a', 1] : ['b', 0]), im = CARIMG[kind + vf[0]];
   if (im) {
-    const gx = c.ax === 0 ? c.pos : c.lane + c.off, gy = c.ax === 0 ? c.lane + c.off : c.pos, p = isoP(gx + .5, gy + .5), wd = c.truck ? 30 : 24, hg = im.naturalHeight * wd / im.naturalWidth;
+    const gx = c.ax === 0 ? c.pos : c.lane + c.off, gy = c.ax === 0 ? c.lane + c.off : c.pos, p = isoP(gx + .5, gy + .5), wd = c.em === 'fire' ? 38 : c.truck ? 30 : 24, hg = im.naturalHeight * wd / im.naturalWidth;
     ctx.fillStyle = '#0005'; ctx.beginPath(); ctx.ellipse(p[0], p[1], wd * .38, wd * .16, 0, 0, 7); ctx.fill();
-    ctx.save(); ctx.translate(p[0], p[1] + 2); if (vf[1]) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg + 3, wd, hg); ctx.restore(); return;
+    ctx.save(); ctx.translate(p[0], p[1] + 2); if (vf[1]) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg + 3, wd, hg); ctx.restore();
+    if (c.em) { const ph = Math.floor(t * 6) % 2, g = ctx.createRadialGradient(p[0], p[1] - hg + 6, 0, p[0], p[1] - hg + 6, 16); const col = ph ? '255,40,40' : (c.em === 'fire' ? '255,200,60' : '60,120,255'); g.addColorStop(0, `rgba(${col},.75)`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.fillRect(p[0] - 16, p[1] - hg - 10, 32, 32); }
+    if (c.em === 'fire' && c.park && c.tgt) { const q = isoP(c.tgt[0] + .5, c.tgt[1] + .5); ctx.fillStyle = 'rgba(150,210,255,.85)'; for (let k = 0; k < 9; k++) { const u = ((t * 2.5 + k / 9) % 1); ctx.fillRect(p[0] + (q[0] - p[0]) * u - 1, p[1] - hg * .6 + (q[1] - 14 - p[1] + hg * .6) * u - Math.sin(u * Math.PI) * 18 - 1, 2.4, 2.4); } }
+    return;
   }
   const gx = c.ax === 0 ? c.pos : c.lane + .5 + c.off - .5, gy = c.ax === 0 ? c.lane + .5 + c.off - .5 : c.pos, L = c.truck ? .62 : .42;
   const p = isoP(gx + .5, gy + .5); ctx.fillStyle = '#0005'; ctx.beginPath(); ctx.ellipse(p[0], p[1], 6, 2.5, 0, 0, 7); ctx.fill();
@@ -447,6 +466,7 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     for (const wr of W.wars) { const f = (wr.fr || []).find(q => q.tid === city.id); if (!f) continue; const X = W.countries[f.att === 'a' ? wr.a : wr.b]; if (!X || X.id === city.cid) continue;
       const ar = Engine.army(X), ks = ['msl', 'jet', 'air', 'uav', 'art', 'ship'].filter(k => (ar[k] || 0) > 0); A2.until = Math.max(A2.until, t + 3); A2.sev = Math.max(A2.sev, .04); A2.kinds = ks.length ? ks : ['inf']; } }
   const flee = atkMap[city.id] && t < atkMap[city.id].until;
+  stepEmergency(city, dt, rv, W, t, !!flee, flee ? atkMap[city.id].sev : 0);
   let ag = agentsMap[city.id]; if (!ag) ag = agentsMap[city.id] = [];
   const want = city.pop <= 12 ? Math.round(city.pop) : Math.min(90, Math.round(12 + Math.sqrt(city.pop - 12) * 3));
   while (ag.length < want) ag.push({ x: CC + .5, y: CC + .5, tx: CC + .5, ty: CC + .5, c: hr(ag.length, city.id, 2), sp: .7 + hr(ag.length, 3, 3) * .7 });
@@ -462,6 +482,7 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     items.push({ k: 'a', gx: a.x - .5, gy: a.y - .5, a });
   }
   stepVehicles(city, dt, rv, W); const vs = vehMap[city.id];
+  for (const c of (vs.em || [])) items.push({ k: 'v', gx: c.ax === 0 ? c.pos : c.lane + c.off, gy: c.ax === 0 ? c.lane + c.off : c.pos, c });
   for (const c of vs.cars) items.push({ k: 'v', gx: c.ax === 0 ? c.pos : c.lane + c.off, gy: c.ax === 0 ? c.lane + c.off : c.pos, c });
   if (vs.tram) {
     items.push({ k: 'tr', gx: vs.tram.pos, gy: vs.tram.lane - 1 });
