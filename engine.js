@@ -630,7 +630,7 @@ function cityStrike(W, X, Y, t, depth) {
   t.q = (t.q || []).filter(() => R(W) > sev * bld);   // công trường đang xây bị phá một phần
   t.para = Math.min(.9, (t.para || 0) + sev * 1.8 * (.2 + .8 * Math.min(1, bld))); t.alarm = W.day; t.hitK = kinds; t.hitS = sev;
   const killed = Math.round(pop0 - t.pop);
-  logEv(W, `🚨 ${X.name} tấn công ${t.name} bằng ${kinds.map(k => STRIKE[k][0]).join(', ')}: ${killed} dân thiệt mạng, ${lost} công trình bị phá, kinh tế tê liệt ${Math.round(t.para * 100)}%.`, Y.id, isP(W, Y) || isP(W, X));
+  logEv(W, `🚨 ${X.name} đánh ${t.name} ${kinds.map(k => STRIKE[k][0].split(' ')[0]).join('')}: −${killed} dân, −${lost} công trình, tê liệt ${Math.round(t.para * 100)}%`, Y.id, isP(W, Y) || isP(W, X));
   return { sev, killed, lost, kinds };
 }
 function warTick(W) {

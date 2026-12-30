@@ -76,8 +76,8 @@ input[type=range]{flex:1;accent-color:var(--acc)}
 #modal .box{background:var(--bg2);border:1px solid var(--acc);border-radius:12px;max-width:520px;width:100%;padding:18px;max-height:92vh;overflow:auto}
 #modal h2{margin:0 0 6px;color:var(--acc)}
 #modal input[type=text],#modal input[type=number]{background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
-#toasts{position:fixed;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;z-index:30;max-width:360px}
-.toast{background:var(--bg3);border:1px solid var(--acc);border-radius:8px;padding:7px 11px;font-size:13px;box-shadow:0 4px 14px #0008;animation:in .25s}
+#toasts{position:fixed;right:10px;top:84px;display:flex;flex-direction:column;align-items:flex-end;gap:3px;z-index:30;max-width:300px;pointer-events:none}
+.toast{background:#0d1526cc;border:1px solid #ffffff22;border-left:3px solid var(--acc);border-radius:6px;padding:3px 8px;font-size:11px;line-height:1.3;max-width:300px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;transition:opacity .4s;animation:in .25s}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}
 @media(max-width:900px){
  body{font-size:14px}
@@ -96,7 +96,7 @@ input[type=range]{flex:1;accent-color:var(--acc)}
  input[type=range]{height:28px}
  #mapbar{padding:4px 6px;gap:4px}#mapbar #ticker{display:none}
  #banner{font-size:13px;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
- #toasts{left:8px;right:8px;bottom:calc(var(--sheet,46vh) + 8px);max-width:none}
+ #toasts{left:auto;right:6px;top:78px;bottom:auto;max-width:62vw}
 }
 </style>
 <style>html,body,button,input,select,#stage,#stage canvas,#panel,.panel,.tabs{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}input,textarea{-webkit-user-select:text;user-select:text}#stage canvas{touch-action:none}</style>

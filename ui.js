@@ -17,7 +17,7 @@ const cname = id => W.countries[id].name;
 const cdot = c => `<span class="dot" style="background:rgb(${c.color})"></span>`;
 function gdate(d) { d = Math.floor(d); return `Năm ${Math.floor(d / 365) + 1}, tháng ${Math.floor(d % 365 / 30.42) + 1}, ngày ${Math.floor(d % 365 % 30.42) + 1}`; }
 function bar(v, max, cls) { return `<div class="bar ${cls || ''}"><i style="width:${clamp(v / max * 100, 0, 100)}%"></i></div>`; }
-function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; const box = $('#toasts'); box.appendChild(d); while (box.children.length > 4) box.firstChild.remove(); setTimeout(() => d.remove(), 6000); }
+function toast(t) { const box = $('#toasts'); const last = box.lastChild; if (last && last.textContent === t) return; const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; box.appendChild(d); while (box.children.length > 2) box.firstChild.remove(); setTimeout(() => { d.style.opacity = 0; setTimeout(() => d.remove(), 400); }, 3500); }
 function spark(vals, w, h, col) {
   if (vals.length < 2) return '<span class="mut">chưa đủ dữ liệu</span>';
   const mx = Math.max(...vals), mn = Math.min(...vals), rg = mx - mn || 1;
