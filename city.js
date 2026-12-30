@@ -296,9 +296,9 @@ function stepEmergency(city, dt, rv, W, t, alarm, sev) {   // xe cứu hỏa ch�
   const nf = Math.min(3, fires.length), np = alarm ? Math.min(5, 2 + Math.floor(sev * 12)) : 0;
   for (const e of em) if (e.em === 'fire' && e.tgt && !fires.some(f => f[0] === e.tgt[0] && f[1] === e.tgt[1])) { e.tgt = null; e.leave = true; }
   const have = em.filter(e => e.em === 'fire' && !e.leave).length;
-  for (let i = have; i < nf && em.filter(e => e.em === 'fire').length < 5; i++) { const f = fires.find(f => !em.some(e => e.tgt && e.tgt[0] === f[0] && e.tgt[1] === f[1])); if (!f) break; const lane = lanes.reduce((p, q) => Math.abs(q - f[1]) < Math.abs(p - f[1]) ? q : p, lanes[0]); em.push({ em: 'fire', ax: 0, lane, pos: lo, dir: 1, sp: 5, tgt: f, off: .18, id: Math.random() }); }
+  for (let i = have; i < nf && em.filter(e => e.em === 'fire').length < 5; i++) { const f = fires.find(f => !em.some(e => e.tgt && e.tgt[0] === f[0] && e.tgt[1] === f[1])); if (!f) break; const lane = lanes.reduce((p, q) => Math.abs(q - f[1]) < Math.abs(p - f[1]) ? q : p, lanes[0]); em.push({ em: 'fire', ax: 0, lane, pos: lo, dir: 1, sp: 5, tgt: f, off: .18, id: Math.random(), col: '#d8453b' }); }
   const pc = em.filter(e => e.em === 'police' && !e.leave).length;
-  for (let i = pc; i < np; i++) em.push({ em: 'police', ax: i % 2, lane: lanes[Math.floor(Math.random() * lanes.length)], pos: lo, dir: 1, sp: 4 + Math.random() * 1.5, off: i % 2 ? -.18 : .18, id: Math.random() });
+  for (let i = pc; i < np; i++) em.push({ em: 'police', ax: i % 2, lane: lanes[Math.floor(Math.random() * lanes.length)], pos: lo, dir: 1, sp: 4 + Math.random() * 1.5, off: i % 2 ? -.18 : .18, id: Math.random(), col: '#2a4a9a' });
   if (!alarm) for (const e of em) if (e.em === 'police') e.leave = true;
   for (let i = em.length - 1; i >= 0; i--) { const e = em[i];
     if (e.em === 'fire' && e.tgt && !e.leave) { const d = e.tgt[0] - e.pos; if (Math.abs(d) < .7) { e.park = true; } else { e.park = false; e.dir = Math.sign(d) || 1; e.pos += e.dir * e.sp * dt * sp; } }

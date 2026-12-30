@@ -99,7 +99,8 @@ function btMake(key, w, h, sc, c, en, a, ea) {
     if ((T.Mh || 0) > 0) st.push({ k: 'milhosp', x: base + ax * .03 * w, y: h * .86, hp: 100, h: 62 * sc, kind: 'hosp' });
     const tents = []; for (let i = 0; i < 5; i++) tents.push({ big: i === 2, x: base + ax * (.24 + (i % 2) * .035) * w, y: h * (.52 + i * .075), hp: 100, taken: 0 });
     for (let i = 0; i < n; i++) {
-      const rg = ranged && (i % 5 !== 0 || n < 10), s = { id: i, side, x: base + ax * (.06 + Math.random() * .1) * w, y: h * (.5 + Math.random() * .38), hp: 100, st: 'adv', rng: rg, seed: Math.random(), skin: Math.random() < .5 ? '#f0c8a0' : '#c89468', hair: Math.random() < .5 ? '#2b1d12' : '#7a5230', cd: Math.random() * 2, cover: null, flash: 0, heal: 0, hurt: 0, dieT: 0, lastHit: 0 };
+      const rg = ranged && (i % 5 !== 0 || n < 10), s = { id: i, side, x: base + ax * (.05 + Math.random() * .22) * w, y: h * (.47 + ((i + Math.random()) / n) * .43), hp: 100,   // xuất phát rải rộng, không dồn một chỗ
+      st: 'adv', rng: rg, seed: Math.random(), skin: Math.random() < .5 ? '#f0c8a0' : '#c89468', hair: Math.random() < .5 ? '#2b1d12' : '#7a5230', cd: Math.random() * 2, cover: null, flash: 0, heal: 0, hurt: 0, dieT: 0, lastHit: 0 };
       sd.push(s);
     }
     return { side, T, ranged, st, tents, sd, n, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
@@ -109,12 +110,15 @@ function btMake(key, w, h, sc, c, en, a, ea) {
 
 function btStep(Bt, dt, t, sc, front, pa, pb) {
   const sides = [Bt.A, Bt.B], w = Bt.w, h = Bt.h;
+  for (const S of [Bt.A, Bt.B]) { const L = S.sd.filter(q => q.st !== 'dead' && q.st !== 'sit'), R0 = 34 * sc;   // lính giãn cách nhau, không dồn thành đống một chỗ (một quả bom khỏi giết cả cụm)
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const p = L[i], q = L[j], dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || .01; if (d < R0) { const f = (R0 - d) / R0 * 110 * sc * dt, ux = dx / d, uy = dy / d; p.x += ux * f; p.y += uy * f; q.x -= ux * f; q.y -= uy * f; } }
+    for (const q of L) q.y = Math.max(h * .45, Math.min(h * .93, q.y)); }   // chỉ đứng trên mặt đất phía dưới, không lên trời/đồi
   // lính đã được gán chỗ nấp (một nửa lính có súng chiếm chỗ ở lều)
   for (const S of sides) for (const s of S.sd) if (s.rng && s.st !== 'dead' && s.cover == null && S.tents.length) { const free = S.tents.find(tn => tn.taken < 2); if (free && Math.random() < .55) { free.taken++; s.cover = free; } else s.cover = false; }
   for (const S of sides) {
     const E = S === Bt.A ? Bt.B : Bt.A, strength = S === Bt.A ? pa : pb;
     for (const s of S.sd) {
-      if (s.st === 'dead') { if (t - s.dieT > 14 && S.n > 0) { s.st = 'adv'; s.hp = 100; s.x = S.base + s.side * (.06 + Math.random() * .08) * w; s.y = h * (.5 + Math.random() * .38); s.cover = null; } continue; }
+      if (s.st === 'dead') { if (t - s.dieT > 14 && S.n > 0) { s.st = 'adv'; s.hp = 100; s.x = S.base + s.side * (.05 + Math.random() * .22) * w; s.y = h * (.47 + Math.random() * .43); s.cover = null; } continue; }
       if (s.st === 'sit') { s.heal += dt * (S.hosp ? 1 : .35); if (s.heal > 6) { s.hp = Math.min(100, s.hp + 45); s.st = 'adv'; s.heal = 0; } continue; }
       if (s.st === 'retreat') { const tx = S.hosp ? S.st.find(q => q.kind === 'hosp').x : S.base + s.side * .1 * w, ty = S.hosp ? S.st.find(q => q.kind === 'hosp').y : s.y; const dx = tx - s.x, dy = ty - s.y, d = Math.hypot(dx, dy); if (d < 8) { s.st = 'sit'; s.heal = 0; } else { const sp = 30 * sc * dt; s.x += dx / d * sp; s.y += dy / d * sp; } continue; }
       // tìm địch gần nhất còn sống
@@ -132,7 +136,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
           Bt.shots.push({ x0: s.x + s.side * 8, y0: s.y - 8, x1: tg.x + off, y1: tg.y - 7 + (miss ? off * .3 : 0), t0: t, dur: Math.max(.08, td / 1100), tg: miss ? null : tg, dmg: 22 + Math.random() * 38, from: S === Bt.A ? 0 : 1 });
         }
       } else {
-        if (td > 12 * sc) { s.st = 'adv'; const sp = 40 * sc * dt; s.x += dirx * sp; s.y += (tg.y - s.y) * Math.min(1, dt * 1.5); }
+        if (td > 12 * sc) { s.st = 'adv'; const sp = 40 * sc * dt; s.x += dirx * sp; s.y += (tg.y - s.y) * Math.min(1, dt * (td > 120 * sc ? .12 : 1.5)); }   // còn xa thì giữ nguyên hàng, gần mới dồn vào đối thủ
         else { s.st = 'fight'; s.cd -= dt; if (s.cd <= 0) { s.cd = .6 + Math.random() * .5; if (Math.random() < .38 * (.7 + .6 * strength)) { tg.hp -= 14 + Math.random() * 24; tg.hurt = t; btHit(Bt, tg, E, S, t); } } }
       }
       s.cover = s.cover === undefined ? null : s.cover;
