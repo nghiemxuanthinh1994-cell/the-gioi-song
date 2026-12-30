@@ -161,7 +161,8 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
       const ox = k === 'jet' || k === 'air' || k === 'uav' ? (side > 0 ? -30 : w + 30) : S.base + side * (.07 + Math.random() * .06) * w, oy = k === 'jet' || k === 'air' ? h * .12 : k === 'uav' ? h * .2 : k === 'msl' ? h * .8 : h * (.55 + Math.random() * .3);
       const dist = Math.hypot(tx - ox, ty - oy), dur = k === 'laser' ? .18 : k === 'tankshell' ? Math.max(.25, dist / 900) : k === 'missile' ? Math.max(.7, dist / 420) : k === 'bomb' ? 1.0 : Math.max(.7, dist / 520);
       Bt.proj.push({ kind, x0: ox, y0: oy, x1: tx, y1: ty, t0: t, dur, dmg, tq, side, arc: kind === 'shell' ? dist * .28 : kind === 'missile' ? h * .55 : 0 });
-      if (kind === 'bomb' && Math.random() < .3) { Bt.proj.pop(); Bt.st2[S === Bt.A ? 0 : 1].down++; Bt.down.push({ x: side > 0 ? w * (.35 + Math.random() * .3) : w * (.35 + Math.random() * .3), y: h * .12, vx: side > 0 ? 70 : -70, vy: 20, t0: t, side, rot: 0 }); Bt.fx.push({ k: 'blast', x: side > 0 ? w * .5 : w * .5, y: h * .1, t0: t, R: 26 * sc }); }
+      const ea2 = E.army || {}, pDown = E.ranged ? Math.min(.55, .2 + .04 * Math.sqrt((ea2.art || 0) + (ea2.air || 0) + (ea2.jet || 0) + (ea2.msl || 0))) : 0;   // chưa có thuốc súng (còn gậy gộc) thì không bắn nổi máy bay
+      if (kind === 'bomb' && Math.random() < pDown) { Bt.proj.pop(); Bt.st2[S === Bt.A ? 0 : 1].down++; Bt.down.push({ x: side > 0 ? w * (.35 + Math.random() * .3) : w * (.35 + Math.random() * .3), y: h * .12, vx: side > 0 ? 70 : -70, vy: 20, t0: t, side, rot: 0 }); Bt.fx.push({ k: 'blast', x: side > 0 ? w * .5 : w * .5, y: h * .1, t0: t, R: 26 * sc }); }
       if (kind === 'shell' || kind === 'tankshell') Bt.fx.push({ k: 'muzzle', x: ox, y: oy - 6, t0: t });
     }
   }

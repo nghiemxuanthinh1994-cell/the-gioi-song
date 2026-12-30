@@ -351,6 +351,7 @@ function drawLamp(ctx, gx, gy, t) {
 const atkMap = {};
 function defOf(W, city) {   // sức phòng thủ trên không của nước chủ thành phố: pháo phòng không và vũ khí đánh chặn
   const c = W.countries[city.cid], ar = Engine.army(c), st = Engine.A(c).stock || {};
+  if (!c.tech.have.qs2) return { aa: 0, ic: 0, shield: false };   // chưa có thuốc súng thì không có gì bắn máy bay
   return { aa: Math.min(8, Math.ceil(Math.sqrt((ar.art || 0) + (ar.air || 0) + (ar.jet || 0) + (ar.tank || 0) * .5))), ic: Math.min(5, Math.ceil(Math.sqrt((ar.msl || 0) + 2 * (st.w9 || 0)))), shield: (st.w9 || 0) > 0 };
 }
 function drawDefense(ctx, city, D, t, A) {   // ổ pháo phòng không, bệ phóng đánh chặn, ra-đa quanh thành phố
