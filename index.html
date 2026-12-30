@@ -101,6 +101,7 @@ input[type=range]{flex:1;accent-color:var(--acc)}
 </style>
 <style>html,body,button,input,select,#stage,#stage canvas,#panel,.panel,.tabs{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}input,textarea{-webkit-user-select:text;user-select:text}#stage canvas{touch-action:none}</style>
 <script>(function(){var l=0;document.addEventListener("touchend",function(e){var n=Date.now();if(n-l<350&&!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||""))e.preventDefault();l=n},{passive:false});["gesturestart","gesturechange","gestureend","dblclick"].forEach(function(t){document.addEventListener(t,function(e){e.preventDefault()},{passive:false})});document.addEventListener("touchmove",function(e){if(e.touches.length>1&&!e.target.closest("#stage"))e.preventDefault()},{passive:false})})();</script>
+<style>#viewbar .home{background:#2a6a4f;color:#fff;border-color:#4fd1a1;font-weight:700}</style>
 </head>
 <body>
 <div id="app">

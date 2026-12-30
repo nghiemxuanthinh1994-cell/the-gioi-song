@@ -604,7 +604,7 @@ function renderViewbar() {
   const prov = W.cities.filter(t => t.cid === c.id);
   const sig = [view, viewC, selCity, W.countries.map(x => x.dead ? 1 : 0).join(''), prov.map(t => t.id + (t.on ? 'o' : 'x')).join(',')].join('|');
   if (sig === vbSig) return; vbSig = sig;
-  let h = `<button data-v="world" class="${view === 'world' ? 'on' : ''}">🌍 Thế giới</button><button data-v="city" class="${view === 'city' ? 'on' : ''}">🏙️ Thành phố</button><button data-v="army" class="${view === 'army' ? 'on' : ''}">⚔️ Quân sự</button><button data-v="range" class="${view === 'range' ? 'on' : ''}">💥 Bãi thử</button>`;
+  let h = (!mine && !W.god ? `<button data-home="1" class="home" title="Quay về thành phố của nước mình">🏠 Về nước mình</button>` : '') + `<button data-v="world" class="${view === 'world' ? 'on' : ''}">🌍 Thế giới</button><button data-v="city" class="${view === 'city' ? 'on' : ''}">🏙️ Thành phố</button><button data-v="army" class="${view === 'army' ? 'on' : ''}">⚔️ Quân sự</button><button data-v="range" class="${view === 'range' ? 'on' : ''}">💥 Bãi thử</button>`;
   if (view === 'city') {
     for (const t of prov) h += t.on ? `<button data-c="${t.id}" class="${t.id === selCity ? 'on' : ''}">${t.id === c.cap ? '⭐ ' : ''}${t.name}</button>` : (mine ? `<button data-f="${t.id}">＋ ${t.name}</button>` : '');
     h += `<button data-zoom="-1" title="Thu nhỏ">➖</button><button data-zoom="1" title="Phóng to">➕</button><button data-fit="1" title="Tự canh khung">🎯</button>`;
@@ -614,6 +614,7 @@ function renderViewbar() {
 }
 $('#viewbar').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b || !W || !P) return; const d = b.dataset;
+  if (d.home) { viewC = P.id; selCity = P.cap; sel = P.cap; cam.auto = true; firstCam = true; vbSig = ''; setView('city'); setTab('ov'); return; }
   if (d.v) setView(d.v);
   else if (d.c) { selCity = +d.c; sel = selCity; cam.auto = true; firstCam = true; vbSig = ''; renderViewbar(); }
   else if (d.f) { msg(E.foundCity(W, P, W.cities[+d.f])); vbSig = ''; renderViewbar(); }
