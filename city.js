@@ -402,7 +402,7 @@ function drawAlarm(ctx, w, h, city, t) {
   const A = atkMap[city.id]; if (!A || t > A.until) return;
   const pul = .5 + .5 * Math.sin(t * 7), g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .3, w / 2, h / 2, Math.max(w, h) * .75); g.addColorStop(0, 'rgba(255,0,0,0)'); g.addColorStop(1, `rgba(255,30,30,${.18 + .25 * pul})`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = `rgba(190,20,20,${.78 + .2 * pul})`; ctx.fillRect(0, 48, w, 22); ctx.fillStyle = '#fff'; ctx.font = '700 13px "Segoe UI"'; ctx.textAlign = 'center';
-  const kinds = (A.kinds || []).map(k => ({ msl: 'TÊN LỬA', jet: 'MÁY BAY', air: 'KHÔNG KÍCH', uav: 'UAV', art: 'PHÁO KÍCH', ship: 'HẢI PHÁO' }[k] || k));
+  const kinds = (A.kinds || []).map(k => ({ msl: 'TÊN LỬA', jet: 'MÁY BAY', air: 'KHÔNG KÍCH', uav: 'UAV', art: 'PHÁO KÍCH', ship: 'HẢI PHÁO', inf: 'BỘ BINH TẤN CÔNG' }[k] || k));
   ctx.fillText('🚨 BÁO ĐỘNG TOÀN THÀNH PHỐ — ' + (kinds.join(' · ') || 'TẤN CÔNG'), w / 2, 63);
   ctx.textAlign = 'left';
 }
@@ -441,8 +441,11 @@ function drawCity(ctx, w, h, W, city, t, cam, dt) {
     if (r < .3 && (Math.hypot(x - CC, y - CC) > rv - 1 || r < .08)) items.push({ k: 't', gx: x, gy: y, v: hr(x, y, 4) });
   }
   // người đi trên đường
-  { let A = atkMap[city.id]; if (!A) A = atkMap[city.id] = { until: 0, acc: 0, fx: [], sev: 0, kinds: [], last: city.alarm };
+  { let A = atkMap[city.id]; if (!A) A = atkMap[city.id] = { until: 0, acc: 0, fx: [], sev: 0, kinds: [], last: (city.alarm != null && W.day - city.alarm <= 20) ? -1 : city.alarm };
     if (city.alarm != null && city.alarm !== A.last) { A.last = city.alarm; A.until = t + 14; A.sev = city.hitS || .05; A.kinds = city.hitK || ['jet']; } }
+  { const A2 = atkMap[city.id];   // thành phố là mục tiêu của một mặt trận đang đánh thì luôn có pháo kích, báo động
+    for (const wr of W.wars) { const f = (wr.fr || []).find(q => q.tid === city.id); if (!f) continue; const X = W.countries[f.att === 'a' ? wr.a : wr.b]; if (!X || X.id === city.cid) continue;
+      const ar = Engine.army(X), ks = ['msl', 'jet', 'air', 'uav', 'art', 'ship'].filter(k => (ar[k] || 0) > 0); A2.until = Math.max(A2.until, t + 3); A2.sev = Math.max(A2.sev, .04); A2.kinds = ks.length ? ks : ['inf']; } }
   const flee = atkMap[city.id] && t < atkMap[city.id].until;
   let ag = agentsMap[city.id]; if (!ag) ag = agentsMap[city.id] = [];
   const want = city.pop <= 12 ? Math.round(city.pop) : Math.min(90, Math.round(12 + Math.sqrt(city.pop - 12) * 3));
