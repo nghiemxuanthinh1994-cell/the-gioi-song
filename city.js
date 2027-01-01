@@ -540,7 +540,7 @@ function fallbackUnit(ctx, k, x, y, sc, ph, col, flip) {
 }
 function armyLayout(a, w, sc) {
   // mỗi chủng binh có làn riêng (tỉ lệ theo chiều cao khung) và tối đa số hình hiển thị
-  return [['art', .50, 12], ['msl', .50, 4], ['inf', .66, 48], ['cav', .58, 16], ['tank', .76, 10], ['air', .22, 8], ['ship', .90, 5], ['sub', .955, 4], ['jet', .17, 8], ['uav', .3, 6]].filter(l => a[l[0]] > 0).map(([k, ly, mx]) => ({ k, ly, n: Math.min(mx, Math.max(1, Math.ceil(Math.log2(a[k] + 1) * (k === 'inf' ? 5 : 2)))) }));
+  return [['art', .50, 12], ['msl', .50, 4], ['inf', .66, 48], ['tank', .76, 10], ['air', .22, 8], ['ship', .90, 5], ['sub', .955, 4], ['jet', .17, 8], ['uav', .3, 6]].filter(l => a[l[0]] > 0).map(([k, ly, mx]) => ({ k, ly, n: Math.min(mx, Math.max(1, Math.ceil(Math.log2(a[k] + 1) * (k === 'inf' ? 5 : 2)))) }));
 }
 let armyEnemy = -1;
 const multi0 = (W, c, en) => en && Engine.warsOf(W, c).length > 1 ? Math.round(c.troops * Engine.kindShare(W, c, en, 'inf')) : 0;
@@ -560,19 +560,25 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
   const sky = ctx.createLinearGradient(0, 0, 0, h * .45); sky.addColorStop(0, '#2d4a6e'); sky.addColorStop(1, en ? '#a3735a' : '#c9b78a'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
   const gr = ctx.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, '#6f7a45'); gr.addColorStop(1, '#4a5530'); ctx.fillStyle = gr; ctx.fillRect(0, h * .4, w, h * .6); if (typeof btGround === 'function') btGround(ctx, w, h, sc, !en);
   ctx.fillStyle = '#4f5d3a'; ctx.beginPath(); ctx.moveTo(0, h * .4); for (let x = 0; x <= w; x += 30) ctx.lineTo(x, h * .4 - 14 - Math.sin(x * .02) * 10 - Math.sin(x * .05) * 5); ctx.lineTo(w, h * .4); ctx.fill();
-  // doanh trại phía sau
-  const nb = en ? 0 : Math.min(10, T.Ba + 1), bim = BSPR.barracks, per = Math.max(3, Math.min(5, Math.floor((w - 60 * sc) / (92 * sc))));
-  for (let i = 0; i < nb; i++) {
-    const row = Math.floor(i / per), col = i % per, n2 = Math.min(per, nb - row * per), x = w * .5 + (col - (n2 - 1) / 2) * 96 * sc + (row % 2 ? 24 * sc : 0), y = h * (.5 + row * .16), built = i < T.Ba;
-    if (bim) { const bh = 62 * sc, bw = bim.naturalWidth * bh / bim.naturalHeight; if (!built) ctx.globalAlpha = .45; ctx.drawImage(bim, x - bw / 2, y - bh + bh * .08, bw, bh); ctx.globalAlpha = 1; }
-    else { const s2 = 18 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s2, y + s2 * .6); ctx.lineTo(x, y - s2 * .6); ctx.lineTo(x + s2, y + s2 * .6); ctx.fill(); }
-    if (built) { const fy = y - 62 * sc - 4 * sc; ctx.fillStyle = '#6b6f7a'; ctx.fillRect(x - .5, fy, 1.4, 16 * sc); ctx.fillStyle = flag; ctx.beginPath(); ctx.moveTo(x + 1, fy); ctx.lineTo(x + 11 * sc + Math.sin(t * 4 + i) * 1.5, fy + 3 * sc); ctx.lineTo(x + 1, fy + 6 * sc); ctx.fill(); }
+  // khu doanh trại: tất cả doanh trại xếp gọn trong một khu có hàng rào (góc trái), binh lính tập trung ở sân bên dưới
+  const nb = en ? 0 : Math.min(10, T.Ba + 1), bim = BSPR.barracks, per = Math.min(5, Math.max(1, nb)), bw0 = 78 * sc, bh = 50 * sc, rows0 = Math.ceil(nb / per);
+  const cg = { x0: w * .03, y0: h * .42, x1: w * .03 + per * bw0 + 16 * sc, y1: h * .41 + rows0 * (bh * .72) + bh * .5 };
+  if (nb > 0) {
+    ctx.fillStyle = 'rgba(120,105,75,.35)'; ctx.fillRect(cg.x0, cg.y0, cg.x1 - cg.x0, cg.y1 - cg.y0);
+    for (let i = 0; i < nb; i++) {
+      const row = Math.floor(i / per), col = i % per, x = cg.x0 + 8 * sc + (col + .5) * bw0, y = cg.y0 + bh * .95 + row * bh * .72, built = i < T.Ba;
+      if (bim) { const bhh = bh, bw = bim.naturalWidth * bhh / bim.naturalHeight; if (!built) ctx.globalAlpha = .45; ctx.drawImage(bim, x - bw / 2, y - bhh + bhh * .08, bw, bhh); ctx.globalAlpha = 1; }
+      else { const s2 = 16 * sc; ctx.fillStyle = '#d8cfae'; ctx.beginPath(); ctx.moveTo(x - s2, y + s2 * .6); ctx.lineTo(x, y - s2 * .6); ctx.lineTo(x + s2, y + s2 * .6); ctx.fill(); }
+    }
+    ctx.strokeStyle = '#3a2f20'; ctx.lineWidth = 2.5; ctx.strokeRect(cg.x0, cg.y0, cg.x1 - cg.x0, cg.y1 - cg.y0);   // hàng rào
+    ctx.strokeStyle = '#c9b88a'; ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.strokeRect(cg.x0, cg.y0, cg.x1 - cg.x0, cg.y1 - cg.y0); ctx.setLineDash([]);
+    const fx = cg.x1 - 4 * sc, fy = cg.y0 - 30 * sc; ctx.fillStyle = '#6b6f7a'; ctx.fillRect(fx, fy, 1.6, 32 * sc); ctx.fillStyle = flag; ctx.beginPath(); ctx.moveTo(fx + 1.6, fy); ctx.lineTo(fx + 22 * sc + Math.sin(t * 4) * 2, fy + 6 * sc); ctx.lineTo(fx + 1.6, fy + 12 * sc); ctx.fill();
   }
-  // lều trại, bệnh viện quân y ở hai bên khu doanh trại
+  // lều chỉ huy và quân y cạnh khu doanh trại
   if (!en && typeof LS !== 'undefined') {
     const tn = LS.leu, tc = LS['leu-chihuy'], k = Math.min(4, 1 + Math.floor(T.Ba / 2));
-    for (let i = 0; i < k; i++) { const im = i === 0 ? tc : tn; if (!im) continue; const tw = (i === 0 ? 70 : 56) * sc, th = im.naturalHeight * tw / im.naturalWidth, x = (i % 2 ? w - 56 * sc : 56 * sc) + (i >> 1) * (i % 2 ? -66 : 66) * sc, y = h * (.46 + (i >> 1) * .06); ctx.drawImage(im, x - tw / 2, y - th, tw, th); }
-    if ((T.Mh || 0) > 0 && BSPR.milhosp) { const hm = BSPR.milhosp, hh = 66 * sc, hw = hm.naturalWidth * hh / hm.naturalHeight; ctx.drawImage(hm, w * .5 - hw / 2, h * .8 - hh, hw, hh); }
+    for (let i = 0; i < k; i++) { const im = i === 0 ? tc : tn; if (!im) continue; const tw = (i === 0 ? 66 : 52) * sc, th = im.naturalHeight * tw / im.naturalWidth, x = cg.x1 + 40 * sc + (i >> 1) * 60 * sc, y = h * (.47 + (i & 1) * .1); ctx.drawImage(im, x - tw / 2, y - th, tw, th); }
+    if ((T.Mh || 0) > 0 && BSPR.milhosp) { const hm = BSPR.milhosp, hh = 60 * sc, hw = hm.naturalWidth * hh / hm.naturalHeight; ctx.drawImage(hm, w * .47 - hw / 2, h * .66 - hh + 8 * sc, hw, hh); }
   }
   // trạng thái chuyển động theo từng nước
   let S = armyState[c.id]; if (!S) S = armyState[c.id] = { adv: 0, last: t, shots: [] };
@@ -590,7 +596,52 @@ function drawArmy(ctx, w, h, W, c, t, hide) {
       ctx.fillStyle = sg2; ctx.fillRect(x0, h * .4, x1 - x0, h * .6); ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 1.5;
       for (let i = 0; i < 16; i++) { const wx = x0 + ((i * 83 + t * 16) % Math.max(60, x1 - x0)), wy = h * (.46 + (i % 7) * .07); ctx.beginPath(); ctx.moveTo(wx, wy); ctx.quadraticCurveTo(wx + 9, wy - 3, wx + 18, wy); ctx.stroke(); }
     }
+    const ZN = { art: [.56, .76, .50, .68, 'Bãi pháo binh'], tank: [.78, .98, .50, .68, 'Bãi xe tăng'], msl: [.78, .98, .76, .93, 'Bãi tên lửa'], inf: [.03, .50, .76, .97, 'Sân tập trung quân'] };
+    if (!en && side > 0) {   // thời bình: mỗi loại quân có một khu riêng, có nền và biển tên
+      ctx.save(); ctx.textAlign = 'center'; ctx.font = `600 ${11 * sc}px "Segoe UI"`;
+      for (const k of ['art', 'tank', 'msl', 'inf']) { if (!(units[k] > 0)) continue; const [a0, a1, b0, b1, nm] = ZN[k], zx = w * a0, zy = h * b0, zw = w * (a1 - a0), zh = h * (b1 - b0);
+        ctx.fillStyle = k === 'inf' ? 'rgba(150,130,90,.38)' : 'rgba(95,90,80,.42)'; ctx.fillRect(zx, zy, zw, zh); ctx.strokeStyle = '#f5e6a8aa'; ctx.setLineDash([7, 5]); ctx.lineWidth = 1.5; ctx.strokeRect(zx, zy, zw, zh); ctx.setLineDash([]);
+        ctx.fillStyle = '#0009'; ctx.fillRect(zx + zw / 2 - 48 * sc, zy - 14 * sc, 96 * sc, 14 * sc); ctx.fillStyle = '#fff'; ctx.fillText(`${nm}: ${Math.round(units[k])}`, zx + zw / 2, zy - 3 * sc); }
+      ctx.restore();
+    }
     for (const L of armyLayout(units, w, sc)) {
+      if (!en && ZN[L.k] && side > 0) {   // vẽ trong khu riêng
+        const [a0, a1, b0, b1] = ZN[L.k], zx = w * a0 + 12 * sc, zw = w * (a1 - a0) - 24 * sc, zy = h * b0, zh = h * (b1 - b0);
+        if (L.k === 'inf') {
+          const fr = q => typeof LS !== 'undefined' ? LS['ls-sung-' + (q.mv ? 1 + Math.floor(q.ph * .7) % 4 : 2)] : null, P0 = S.peace = S.peace || { sd: [], gd: [] };
+          while (P0.sd.length < L.n) P0.sd.push({ x: zx + Math.random() * zw, y: zy + zh * (.15 + Math.random() * .8), tx: 0, ty: 0, wait: Math.random() * 3, v: 16 + Math.random() * 10, ph: Math.random() * 9, f: 1, mv: false });
+          P0.sd.length = L.n;
+          for (const q of P0.sd) {   // đi bộ tự nhiên: chọn điểm đến, đi tới, dừng nghỉ, rồi đi tiếp
+            if (q.wait > 0) { q.wait -= dt; q.mv = false; if (q.wait <= 0) { q.tx = zx + Math.random() * zw; q.ty = zy + zh * (.12 + Math.random() * .85); q.mv = true; } }
+            else { const dx = q.tx - q.x, dy = q.ty - q.y, d = Math.hypot(dx, dy); if (d < 4) { q.wait = 1.5 + Math.random() * 5; q.mv = false; } else { const sp = q.v * sc * dt; /* bước chậm */ q.x += dx / d * Math.min(sp, d); q.y += dy / d * Math.min(sp, d) * .6; if (Math.abs(dx) > 3) q.f = dx > 0 ? 1 : -1; q.ph += dt * q.v * .5; q.mv = true; } }
+          }
+          const order = P0.sd.slice().sort((p, q) => p.y - q.y), hg = 40 * sc;
+          for (const q of order) {
+            const im = fr(q); if (!im) { fallbackUnit(ctx, 'inf', q.x, q.y, sc * 1.1, q.ph, '#4b6b3a', q.f < 0); continue; }
+            const wd = im.naturalWidth * hg / im.naturalHeight, bob = q.mv ? Math.abs(Math.sin(q.ph * .7 * Math.PI)) * 1.4 * sc : 0, lean = 0;
+            ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(q.x, q.y, wd * .3, 3 * sc, 0, 0, 7); ctx.fill();
+            ctx.save(); ctx.translate(q.x, q.y - bob); ctx.rotate(lean); if (q.f < 0) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg, wd, hg); ctx.restore();
+          }
+          const im = fr({ mv: true, ph: t * 5 });
+          if (nb > 0) {   // lính gác đi tuần quanh hàng rào khu doanh trại
+            const ng = Math.min(4, 1 + Math.floor(nb / 3)), rw = cg.x1 - cg.x0 + 14 * sc, rh = cg.y1 - cg.y0 + 14 * sc, perim = 2 * (rw + rh), hg2 = 40 * sc;
+            for (let g = 0; g < ng; g++) {
+              let u = ((t * 15 * sc + g * perim / ng) % perim), px, py, fdir;
+              if (u < rw) { px = u; py = 0; fdir = 1; } else if (u < rw + rh) { px = rw; py = u - rw; fdir = 1; } else if (u < 2 * rw + rh) { px = rw - (u - rw - rh); py = rh; fdir = -1; } else { px = 0; py = rh - (u - 2 * rw - rh); fdir = -1; }
+              const gx = cg.x0 - 7 * sc + px, gy = cg.y0 - 7 * sc + py, bob = Math.abs(Math.sin(t * 6 + g * 2)) * 2 * sc;
+              if (im) { const wd = im.naturalWidth * hg2 / im.naturalHeight; ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(gx, gy, wd * .3, 3 * sc, 0, 0, 7); ctx.fill(); ctx.save(); ctx.translate(gx, gy - bob); if (fdir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -wd / 2, -hg2, wd, hg2); ctx.restore(); ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(gx, gy - hg2 - 4 * sc - bob, 2.2 * sc, 0, 7); ctx.fill(); }
+              else fallbackUnit(ctx, 'inf', gx, gy, sc * 1.1, t * 6, '#4b6b3a', fdir < 0);
+            }
+          }
+        } else {
+          const def = SPRITE_DEF[L.k], hh = def.h * sc * .8, im0 = SPR[L.k], aw = im0 ? (im0.width / def.n) * hh / im0.height : hh * 1.6, cols = Math.max(1, Math.floor(zw / (aw * 1.05))), rows = Math.ceil(L.n / cols), rstep = rows > 1 ? Math.min(hh * .62, (zh - hh - 4 * sc) / (rows - 1)) : 0;
+          for (let i = 0; i < L.n; i++) {   // mọi khí tài xếp thẳng hàng, quay mũi ra ngoài (phía mép phải, xa doanh trại)
+            const r = Math.floor(i / cols), cI = i % cols, x = zx + (cI + .5) * (zw / cols), y = zy + hh + 3 * sc + r * rstep;
+            if (!drawSpr(ctx, L.k, 0, x, y, hh, false, 0)) fallbackUnit(ctx, L.k, x, y, sc * 1.1, 0, flag, false);
+          }
+        }
+        continue;
+      }
       if (nav && ['inf', 'cav', 'art', 'tank'].includes(L.k)) continue;
       if (en && (L.k === 'inf' || L.k === 'cav' || L.k === 'jet')) continue;   // máy bay do chiến trường vẽ để bay và thả bom đúng phía địch   // bộ binh do chiến trường vẽ riêng từng người
       const def = SPRITE_DEF[L.k], hh = (def.h * sc) * (L.k === 'air' ? 1.1 : 1);

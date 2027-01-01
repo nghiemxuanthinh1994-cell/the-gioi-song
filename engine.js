@@ -272,12 +272,12 @@ function logEv(W, text, cid, imp) { W.log.push({ i: ++W.lid, d: W.day, t: text, 
 const isP = (W, c) => c.id === W.player && !W.god;
 // 4 cấp độ bot máy: hệ số thu nhập, tốc độ nghiên cứu, sản xuất vũ khí, hiếu chiến, ngày bắt đầu gây chiến, ý muốn chế vũ khí hạt nhân
 const LEVELS = [
-  { n: 'Tập trận', ico: '🎯', d: 'Bot chậm, hiền, ít đánh nhau, chưa vội vũ khí hạt nhân.', inc: .92, rd: .9, arms: .8, war: .3, start: 3650, nuke: 0 },
-  { n: 'Chiến binh', ico: '⚔️', d: 'Bot phát triển đều, gây chiến vừa phải.', inc: 1, rd: 1.5, arms: 1.3, war: 1, start: 1825, nuke: .2 },
-  { n: 'Tinh nhuệ', ico: '🎖️', d: 'Bot nhanh và tham vọng, sớm có pháo, tên lửa, máy bay.', inc: 1.1, rd: 2.1, arms: 1.9, war: 1.7, start: 1200, nuke: .4 },
-  { n: 'Đại tướng', ico: '🛡️', d: 'Bot mạnh, hiếu chiến, bắt đầu chạy đua vũ khí hạt nhân.', inc: 1.2, rd: 2.9, arms: 2.6, war: 2.5, start: 700, nuke: .65 },
-  { n: 'Siêu sao', ico: '🌟', d: 'Bot cực mạnh, hiếu chiến, lao nhanh tới vũ khí hạt nhân.', inc: 1.32, rd: 4, arms: 3.5, war: 3.4, start: 365, nuke: .9 }];
-const NEUT = { inc: 1, rd: 1, arms: 1, war: 1, start: 1825, nuke: 0 };
+  { n: 'Tập trận', ico: '🎯', d: 'Bot chậm, hiền, ít đánh nhau, chưa vội vũ khí hạt nhân.', inc: .95, rd: 1.1, arms: 1, war: .45, start: 2800, nuke: 0, gen: .15 },
+  { n: 'Chiến binh', ico: '⚔️', d: 'Bot phát triển nhanh, hiếu chiến vừa phải, thuê tướng giỏi.', inc: 1.05, rd: 1.9, arms: 1.7, war: 1.5, start: 1200, nuke: .25, gen: .35 },
+  { n: 'Tinh nhuệ', ico: '🎖️', d: 'Bot nhanh và tham vọng, sớm có pháo, tên lửa, máy bay.', inc: 1.15, rd: 2.7, arms: 2.4, war: 2.5, start: 800, nuke: .45, gen: .55 },
+  { n: 'Đại tướng', ico: '🛡️', d: 'Bot mạnh, hiếu chiến, chạy đua vũ khí hạt nhân, mua tướng phẩm cao.', inc: 1.25, rd: 3.6, arms: 3.3, war: 3.5, start: 450, nuke: .7, gen: .75 },
+  { n: 'Siêu sao', ico: '🌟', d: 'Bot cực mạnh, rất hiếu chiến, lao nhanh tới vũ khí hạt nhân, săn tướng huyền thoại.', inc: 1.38, rd: 4.8, arms: 4.3, war: 4.6, start: 240, nuke: .92, gen: .95 }];
+const NEUT = { inc: 1, rd: 1, arms: 1, war: 1, start: 1825, nuke: 0, gen: 0 };
 const botM = (W, c) => isP(W, c) ? NEUT : LEVELS[W.lvl == null ? 1 : W.lvl];
 
 /* ───────── Mô phỏng một ngày ───────── */
@@ -461,7 +461,7 @@ function addRel(a, b, d) {
   b.rel[a.id] = clamp((b.rel[a.id] || 0) + d, -100, 100);
 }
 const atWar = (W, a, b) => W.wars.some(w => (w.a === a && w.b === b) || (w.a === b && w.b === a));
-const power = (c, def) => (c.troops * (1 + eff(c, 'mil')) + armsPow(c)) * (0.6 + 0.4 * c.stat.stab / 100) * (def ? 1.15 : 1);
+const power = (c, def) => (c.troops * (1 + eff(c, 'mil')) * genMul(c) + armsPow(c)) * (0.6 + 0.4 * c.stat.stab / 100) * (def ? 1.15 : 1);
 const maxPartners = c => 2 + Math.floor(c.stat.infra / 25);
 const partners = c => Object.keys(c.trade).length;
 
@@ -692,7 +692,7 @@ function warTick(W) {
       if (Y.treasury >= needY) Y.treasury -= needY; else { supY = .65; Y.treasury = Math.max(0, Y.treasury - needY * .5); }
       X.mats = Math.max(0, X.mats - cX * .02); Y.mats = Math.max(0, Y.mats - (cY + gY) * .02);
       if (supX < 1 && W.day - (X.supWarn || -99) > 60) { X.supWarn = W.day; logEv(W, `⚠️ ${X.name} thiếu ngân sách tiếp tế đạn dược ở mặt trận ${t.name}!`, X.id, isP(W, X)); }
-      const mx = 1 + eff(X, 'mil'), my = 1 + eff(Y, 'mil'), stX = .6 + .4 * X.stat.stab / 100, stY = .6 + .4 * Y.stat.stab / 100;
+      const mx = (1 + eff(X, 'mil')) * genMul(X), my = (1 + eff(Y, 'mil')) * genMul(Y), stX = .6 + .4 * X.stat.stab / 100, stY = .6 + .4 * Y.stat.stab / 100;
       const ctl = p => Math.max(0, w.sea ? (p === 'a' ? w.sea.p : -w.sea.p) : 0);   // làm chủ biển cộng sức mạnh trên bờ
       const armX = landArms(X) * aX * fieldShare(X) / nX * (1 + .12 * ctl(kx)), armY = landArms(Y) * aY * (fieldShare(Y) / nX + .15 * (1 - fieldShare(Y))) * (1 + .08 * ctl(ky));
       const SX = (cX * mx + armX) * stX * sx.atk * supX * (.85 + .3 * R(W));
@@ -770,10 +770,23 @@ function worldEvents(W) {
     logEv(W, `⚽ World Cup tại ${h.name} khép lại: ${win.name} vô địch. ${h.name} thu ${gain} từ du khách và truyền thông (đã bỏ ${Math.round(ev.hostBid || 0)} tiền thầu) và GDP tăng 10% trong 1 năm, quan hệ với các nước tăng.`, h.id, true);
   }
 }
+function generalMonth(W, c) {
+  const pi = priceIdx(c);
+  if (c.general) { c.treasury -= Math.round(c.general.skill * 1.2 * pi); c.train = Math.min(1, (c.train || 0) + .012 + .03 * genBonus(c)); }
+  else c.train = Math.min(.15, (c.train || 0) + .004);
+  if (!isP(W, c) || c.auto) {   // nước máy tự mua tướng giỏi ở chợ đen
+    const bm = botM(W, c), G = c.general;
+    if (!isP(W, c) && R(W) < .3 * (.4 + bm.gen) && c.tot && c.tot.P > 300) {
+      const ms = blackMarket(W, c).filter(m => (!G || m.skill > G.skill + 6) && m.price < c.treasury * (.1 + .25 * bm.gen)).sort((a, b) => b.skill - a.skill);
+      if (ms[0]) buyGeneral(W, c, ms[0].i);
+    }
+  }
+}
 function monthly(W) {
   worldEvents(W); repairMonth(W);
   const alive = W.countries.filter(c => !c.dead);
   for (const c of alive) { armsMonth(W, c); if (!isP(W, c) || c.auto) aiArms(W, c); }
+  for (const c of alive) generalMonth(W, c);
   for (const c of alive) {
     c.hist.push({ d: W.day, gdp: c.gdp, pop: c.tot ? c.tot.P : 0, tr: c.troops });
     if (c.hist.length > 240) c.hist.shift();
@@ -1473,6 +1486,42 @@ function hireVP(W, c, idx) {
   (c.mail = c.mail || []).push({ d: W.day, min: 'vp', text: 'Bổ nhiệm Phó Tổng thống', reply: `${m.name} nhậm chức (năng lực ${m.skill}, phí tuyển ${m.price}), tiếp quản ${nj} việc dở dang của ${h.from}.`, ok: true });
   logEv(W, `🧑‍💼 ${m.name} nhậm chức Phó Tổng thống (năng lực ${m.skill}), tiếp quản ${nj} việc của ${h.from}.`, c.id, isP(W, c)); return 'ok';
 }
+/* ───────── Chợ đen: tướng quân sự phẩm cao và ô quay thẻ (trả bằng ngân sách quốc gia) ───────── */
+const RARS = [{ k: 'N', n: 'Thường', col: '#9aa3b2', min: 40 }, { k: 'R', n: 'Hiếm', col: '#5aa9ff', min: 58 }, { k: 'SR', n: 'Sử thi', col: '#b56cff', min: 72 }, { k: 'SSR', n: 'Huyền thoại', col: '#ffb400', min: 86 }];
+const rarOf = sk => { let r = RARS[0]; for (const x of RARS) if (sk >= x.min) r = x; return r; };
+const GENN = ['Hàn Tín', 'Hoắc Khứ Bệnh', 'Nhạc Phi', 'Triệu Vân', 'Quan Vũ', 'Lữ Bố', 'Tôn Tẫn', 'Bạch Khởi', 'Vệ Thanh', 'Trần Hưng Đạo', 'Lý Thường Kiệt', 'Nguyễn Huệ', 'Lê Lợi', 'Phạm Ngũ Lão', 'Trương Phi', 'Mã Siêu', 'Hạ Hầu Đôn', 'Bàng Quyên', 'Vương Tiễn', 'Lý Mục', 'Tần Thúc Bảo', 'Địch Thanh', 'Đinh Bộ Lĩnh', 'Yết Kiêu', 'Dã Tượng', 'Lý Quảng', 'Tào Tháo', 'Chu Du'];
+const genPrice = (c, sk) => Math.max(200, Math.round(1.6 * sk * sk * priceIdx(c) / 10) * 10);   // chợ đen bán đắt hơn chợ nhân tài
+function blackMarket(W, c) {
+  const ep = Math.floor(W.day / VPEP), ord = GENN.map((n, k) => [hs(W.seed || 1, ep * 37 + c.id, k + 9), n]).sort((a, b) => a[0] - b[0]).slice(0, 5);
+  return ord.map(([, n], i) => { const sk = Math.round(45 + hs(W.seed || 1, ep * 23 + c.id, i + 70) * 53); return { i, name: n, skill: sk, rar: rarOf(sk), price: genPrice(c, sk) }; }).sort((a, b) => a.skill - b.skill);
+}
+const genOf = c => c.general || null;
+const genBonus = c => c.general ? c.general.skill / 100 : 0;
+const genMul = c => 1 + .22 * genBonus(c) + .16 * (c.train || 0);   // tướng giỏi điều binh + quân đã rèn luyện
+function setGeneral(W, c, g, how) { c.general = { name: g.name, skill: g.skill, rar: rarOf(g.skill).k }; c.train = Math.max(c.train || 0, .05); logEv(W, `🎖️ ${c.name} ${how} tướng ${g.name} (${rarOf(g.skill).n}, năng lực ${g.skill}).`, c.id, isP(W, c)); }
+function buyGeneral(W, c, idx) {
+  const m = blackMarket(W, c).find(x => x.i === idx); if (!m) return 'Người này không còn ở chợ đen.';
+  if (c.treasury < m.price) return `Ngân khố không đủ ${m.price}.`;
+  c.treasury -= m.price; setGeneral(W, c, m, 'mua ở chợ đen'); return 'ok';
+}
+const spinCost = (c, kind) => Math.round((kind === 'pho' ? 700 : 500) * priceIdx(c) * (1 + .08 * (c.spins || 0)) / 10) * 10;
+function spinCard(W, c, kind) {
+  if (c.card) return 'Còn một thẻ chưa xử lý: hãy nhận hoặc bỏ thẻ đó trước.';
+  const cost = spinCost(c, kind); if (c.treasury < cost) return `Ngân khố không đủ ${cost}.`;
+  c.treasury -= cost; c.spins = (c.spins || 0) + 1;
+  const r = R(W), pity = Math.min(.25, (c.pity || 0) * .02), sk0 = r < .03 + pity ? 86 + R(W) * 12 : r < .15 + pity ? 72 + R(W) * 13 : r < .42 ? 58 + R(W) * 13 : 40 + R(W) * 17, sk = Math.round(sk0);
+  c.pity = sk >= 72 ? 0 : (c.pity || 0) + 1;
+  const pool = kind === 'pho' ? VPALT.concat(VPMORE) : GENN; c.card = { kind, name: pool[Math.floor(R(W) * pool.length)], skill: sk, rar: rarOf(sk).k };
+  return 'ok';
+}
+function takeCard(W, c) {
+  const cd = c.card; if (!cd) return 'Chưa có thẻ.';
+  if (cd.kind === 'tuong') { setGeneral(W, c, cd, 'nhận'); }
+  else { const h = c.vpHand || { from: 'người cũ', n: 0 }; c.vp = { name: cd.name, skill: cd.skill, rec: { given: 0, done: 0, fail: 0, since: W.day } }; c.vpVac = 0; c.vpHand = null; for (const j of c.jobs || []) if (!j.done) j.owner = cd.name; logEv(W, `🧑‍💼 ${cd.name} nhậm chức Phó Tổng thống (thẻ ${rarOf(cd.skill).n}, năng lực ${cd.skill}).`, c.id, isP(W, c)); }
+  c.card = null; return 'ok';
+}
+function dropCard(W, c) { const cd = c.card; if (!cd) return 'Chưa có thẻ.'; c.treasury += Math.round(spinCost(c, cd.kind) * .25 / (1 + .08 * (c.spins || 1))); c.card = null; return 'ok'; }
+function dismissGeneral(c) { c.general = null; }
 const vpOf = c => { if (!c.vp) c.vp = { name: VPNAME, skill: 70 }; else if (VPN.includes(c.vp.name)) c.vp.name = VPNAME; return c.vp; };
 const MKW = { nong: /nong nghiep/, congthuong: /cong thuong/, giaoduc: /giao duc/, yte: /\by te\b/, xaydung: /xay dung|giao thong/, quocphong: /quoc phong|quan doi/, khoahoc: /khoa hoc/, ngoaigiao: /ngoai giao/ };
 function routeClause(t, last) {
@@ -1674,7 +1723,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
-  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, kindShare, armyVs, warsOf, KIND_N, facOK, wNeed, arsCost, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
+  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, blackMarket, buyGeneral, spinCard, takeCard, dropCard, spinCost, dismissGeneral, genMul, RARS, rarOf, kindShare, armyVs, warsOf, KIND_N, facOK, wNeed, arsCost, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
   vpPlan, vpPlans, vpCommand, navPow, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
