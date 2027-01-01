@@ -88,7 +88,8 @@ function btSoldier(ctx, s, t, col, sc) {
 
 function btMake(key, w, h, sc, c, en, a, ea) {
   const mk = (cty, side, army) => {
-    const T = cty.tot || {}, ranged = !!cty.tech.have.qs2, n = Math.max(6, Math.min(34, Math.round(6 + Math.sqrt(Math.max(1, army.inf)) * 3.2)));
+    const T = cty.tot || {}, ranged = true,   // ai cũng cầm súng từ đầu
+      n = Math.max(6, Math.min(34, Math.round(6 + Math.sqrt(Math.max(1, army.inf)) * 3.2)));
     const sd = [];
     const bx = side > 0 ? 0 : w, ax = side > 0 ? 1 : -1;
     // công trình mỗi bên: nhà ở, doanh trại, lều, bệnh viện quân y
@@ -132,8 +133,9 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
         s.cd -= dt;
         if (s.cd <= 0 && td < rangeMax && (s.st === 'cover' || s.st === 'kneel' || td < want * 1.2)) {
           s.cd = 2.4 + Math.random() * 3; s.flash = t + .08; if (s.st === 'kneel' || s.st === 'cover') s.shoot = t + .3;
-          const miss = Math.random() > (.36 * (.7 + .6 * strength) * (tg.cover ? .5 : 1)) ? 1 : 0, off = miss ? (Math.random() - .5) * 60 : 0;
-          Bt.shots.push({ x0: s.x + s.side * 8, y0: s.y - 8, x1: tg.x + off, y1: tg.y - 7 + (miss ? off * .3 : 0), t0: t, dur: Math.max(.08, td / 1100), tg: miss ? null : tg, dmg: 22 + Math.random() * 38, from: S === Bt.A ? 0 : 1 });
+          const aim = Math.min(.9, .55 * (.8 + .4 * strength) * (s.st === 'kneel' || s.st === 'cover' ? 1.15 : .85)), dodge = tg.cover ? .35 : tg.st === 'adv' || tg.st === 'retreat' ? .22 : .12;   // lính được huấn luyện: ngắm chuẩn nhưng mục tiêu cũng biết né, nép sau lều
+          const miss = Math.random() > aim * (1 - dodge) ? 1 : 0, off = miss ? (Math.random() - .5) * 60 : 0;
+          Bt.shots.push({ x0: s.x + s.side * 8, y0: s.y - 8, x1: tg.x + off, y1: tg.y - 7 + (miss ? off * .3 : 0), t0: t, dur: Math.max(.08, td / 1100), tg: miss ? null : tg, dmg: 30 + Math.random() * 90, from: S === Bt.A ? 0 : 1 });
         }
       } else {
         if (td > 12 * sc) { s.st = 'adv'; const sp = 40 * sc * dt; s.x += dirx * sp; s.y += (tg.y - s.y) * Math.min(1, dt * (td > 120 * sc ? .12 : 1.5)); }   // còn xa thì giữ nguyên hàng, gần mới dồn vào đối thủ

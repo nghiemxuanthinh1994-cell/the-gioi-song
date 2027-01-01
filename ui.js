@@ -297,8 +297,8 @@ function pTrade() {
 function pArms() {
   const c = P, T = c.tot, a = E.A(c), N = x => fmt(Math.round(x));
   const bld = `<div class="kpi"><div><small>Xưởng vũ khí</small><b>${T.Ars}</b></div><div><small>Bãi thử</small><b>${T.Rg}</b></div><div><small>Cơ sở vật liệu ĐB</small><b>${T.Mt}</b></div><div><small>Vật liệu đặc biệt</small><b>${N(c.spec || 0)}</b></div></div>
-  <p class="pv">Xây các công trình này ở tab Thành phố (nhà nước): xưởng vũ khí để sản xuất, bãi thử để thử và đo sát thương, cơ sở vật liệu đặc biệt để làm nguyên liệu cho vũ khí hạng nặng. ${T.L < 1 ? '<b>Cần ít nhất 1 viện nghiên cứu để nghiên cứu vũ khí.</b>' : ''}</p>
-  <div class="row" style="flex-wrap:wrap;gap:5px">${['arsenal', 'range', 'matlab'].map(k => `<button data-a="bld" data-ty="${k}">+ ${E.B[k].n} (${E.B[k].cost})</button>`).join('')}</div>`;
+  <p class="pv">Xây các công trình này ở tab Thành phố (nhà nước): xưởng vũ khí để sản xuất, bãi thử để thử và đo sát thương, cơ sở vật liệu đặc biệt để làm nguyên liệu cho vũ khí hạng nặng. <b>Không cần nghiên cứu:</b> đủ cơ sở sản xuất là chế tạo được. Vũ khí càng mạnh càng cần nhiều xưởng vũ khí, mỗi xưởng về sau đắt hơn nhiều, và mỗi lô chế tạo cũng tốn nhiều ngân khố.</p>
+  <div class="row" style="flex-wrap:wrap;gap:5px">${['arsenal', 'range', 'matlab'].map(k => `<button data-a="bld" data-ty="${k}">+ ${E.B[k].n} (${k === 'arsenal' ? E.arsCost(c, T.Ars) : E.B[k].cost})</button>`).join('')}</div>`;
   const prog = a.prog ? `<div class="card">🔬 Đang nghiên cứu <b>${E.WP[a.prog.id].n}</b> (${E.DESIGNS[a.prog.design].n})${bar(a.prog.total - a.prog.left, a.prog.total, 'sci')}</div>` : '';
   const prod = a.prod ? `<div class="card">🏭 Dây chuyền: <b>${E.WP[a.prod.id].n}</b> còn ${a.prod.left} lô</div>` : '';
   const bud = E.secBudget(c), used = sx.pd + sx.pr + sx.ps, ks = E.secStats(sx.pd, sx.pr, sx.ps);
@@ -310,15 +310,15 @@ function pArms() {
     <div class="pv" id="sxinfo">Dự kiến: giết ${Math.round(ks.dmg * 100)}% dân, phá ${Math.round(ks.rad * 100)}% công trình, tàng hình ${Math.round(ks.stealth * 100)}%. Nghiên cứu ${fmt(ks.rd)} ngân khố, ${ks.days} ngày; mỗi quả ${fmt(ks.t)} ngân khố và ${ks.s} vật liệu đặc biệt.</div>
     <button class="pri" data-a="sxgo" ${used > bud ? 'disabled' : ''}>🤫 Bắt đầu chế tạo bí mật</button></div>`;
   const list = E.WEAPONS.filter(w => w.owner == null || w.owner === c.id).map(w => {
-    const have = a.have[w.id], t = a.test[w.id], d = have ? E.DESIGNS[have] : null, okT = !w.tech || c.tech.have[w.tech];
+    const have = a.have[w.id], t = a.test[w.id], d = have ? E.DESIGNS[have] : null, fac = E.facOK(c, w), okT = fac === 'ok';
     const u = have ? E.unitCost(c, w) : w.cost, rc = `${N(u.g)} hàng, ${N(u.m)} nguyên liệu${u.s ? ', ' + N(u.s) + ' vật liệu ĐB' : ''}, ${N(u.t)} ngân khố`;
     const stats = w.strat ? (t ? `Đã đo: sát thương ${(t.dmg * 100).toFixed(0)}% dân, phá hủy ${(t.rad * 100).toFixed(0)}% công trình` : 'Sát thương/phá hủy: <b>chưa thử, chưa biết</b>') : w.shield ? (t ? `Đánh chặn đo được ${(t.ic * 100).toFixed(0)}%/lô` : 'Chưa thử') : (t ? `Sức mạnh đo được ${t.pow}` : `Sức mạnh dự kiến ~${w.pow}`);
     let act = '';
-    if (!have) act = okT ? Object.keys(E.DESIGNS).map(k => `<button data-a="rd" data-id="${w.id}" data-d="${k}" title="${E.DESIGNS[k].d}">🔬 ${E.DESIGNS[k].n}</button>`).join('') : `<span class="mut">cần tech ${E.TECH[w.tech].n}</span>`;
+    if (!have) act = okT ? Object.keys(E.DESIGNS).map(k => `<button data-a="rd" data-id="${w.id}" data-d="${k}" title="${E.DESIGNS[k].d}">✅ Chọn kiểu ${E.DESIGNS[k].n}</button>`).join('') : `<span class="mut">${fac}</span>`;
     else act = `<button data-a="prod" data-id="${w.id}" data-n="1">🏭 ×1</button><button data-a="prod" data-id="${w.id}" data-n="5">×5</button><button data-a="testw" data-id="${w.id}">💥 Thử</button>`;
     return `<div class="card" style="${okT ? '' : 'opacity:.55'}"><div class="row"><b class="sp">${w.ico} ${w.n} <span class="mut">bậc ${w.tier}</span></b>${have ? `<span class="tag">${d.n}</span> <b>${a.stock[w.id] || 0}</b>` : ''}</div>
     <div class="mut" style="font-size:12px">${stats}${have ? ` · độ tin cậy ${Math.round(E.A(c).test[w.id] ? a.test[w.id].rel * 100 : 50)}%` : ''}</div>
-    <div class="mut" style="font-size:12px">Công thức/lô: ${rc}${w.needMt ? ` · cần ${w.needMt} cơ sở vật liệu ĐB` : ''}${have ? '' : ` · nghiên cứu ${N(w.rd)}`}</div>
+    <div class="mut" style="font-size:12px">Công thức/lô: ${rc}${w.needMt ? ` · cần ${w.needMt} cơ sở vật liệu ĐB` : ''}${have ? '' : ` · cần ${E.wNeed(w)} xưởng vũ khí`}</div>
     <div class="row" style="flex-wrap:wrap;gap:4px;margin-top:4px">${act}</div></div>`;
   }).join('');
   const enemies = W.wars.filter(w => w.a === c.id || w.b === c.id).map(w => W.countries[w.a === c.id ? w.b : w.a]);
