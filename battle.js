@@ -89,7 +89,7 @@ function btSoldier(ctx, s, t, col, sc) {
 function btMake(key, w, h, sc, c, en, a, ea) {
   const mk = (cty, side, army) => {
     const T = cty.tot || {}, ranged = true,   // ai cũng cầm súng từ đầu
-      n = Math.max(6, Math.min(34, Math.round(6 + Math.sqrt(Math.max(1, army.inf)) * 3.2)));
+      D0 = Math.max(1, Math.round((army.inf || 0) + (army.cav || 0))), n = Math.min(D0, 300), wt = D0 / n, ks = Math.max(.05, D0 / Math.max(1, cty.troops));   // số lính xuất chiến đúng quân số (quá 300 thì mỗi hình đại diện vài người)
     const sd = [];
     const bx = side > 0 ? 0 : w, ax = side > 0 ? 1 : -1;
     // công trình mỗi bên: nhà ở, doanh trại, lều, bệnh viện quân y
@@ -99,18 +99,26 @@ function btMake(key, w, h, sc, c, en, a, ea) {
     for (let i = 0; i < bars; i++) st.push({ k: 'barracks', x: base + ax * (.15 + i * .06) * w, y: up + (.1 + i * .22) * h + 10 * sc, hp: 100, h: 50 * sc, kind: 'bar' });
     if ((T.Mh || 0) > 0) st.push({ k: 'milhosp', x: base + ax * .03 * w, y: h * .86, hp: 100, h: 62 * sc, kind: 'hosp' });
     const tents = []; for (let i = 0; i < 5; i++) tents.push({ big: i === 2, x: base + ax * (.24 + (i % 2) * .035) * w, y: h * (.52 + i * .075), hp: 100, taken: 0 });
-    for (let i = 0; i < n; i++) {
+    const newS = i => {
       const rg = true, s = { id: i, side, x: base + ax * (.05 + Math.random() * .22) * w, y: h * (.47 + ((i + Math.random()) / n) * .43), hp: 100,   // xuất phát rải rộng, không dồn một chỗ
       st: 'adv', rng: rg, seed: Math.random(), skin: Math.random() < .5 ? '#f0c8a0' : '#c89468', hair: Math.random() < .5 ? '#2b1d12' : '#7a5230', cd: Math.random() * 2, cover: null, flash: 0, heal: 0, hurt: 0, dieT: 0, lastHit: 0 };
-      sd.push(s);
-    }
-    return { side, T, ranged, st, tents, sd, n, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
+      return s;
+    };
+    for (let i = 0; i < n; i++) sd.push(newS(i));
+    return { side, T, ranged, st, tents, sd, n, newS, wt, ks, D0, cty, lastT: cty.troops, acc: 0, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
   };
-  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], down: [], fx: [], t0: 0, kills: [0, 0], st2: [{ bomb: 0, msl: 0, down: 0 }, { bomb: 0, msl: 0, down: 0 }] };
+  return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], down: [], fx: [], t0: 0, kills: [0, 0], cs: [c, en], W: typeof CURWORLD !== 'undefined' ? CURWORLD : null, st2: [{ bomb: 0, msl: 0, down: 0 }, { bomb: 0, msl: 0, down: 0 }] };
 }
 
 function btStep(Bt, dt, t, sc, front, pa, pb) {
   const sides = [Bt.A, Bt.B], w = Bt.w, h = Bt.h;
+  for (const S of sides) {   // quân số ngoài đời thật giảm (do giao tranh tính theo ngày) thì lính trên trận cũng ngã xuống
+    const lost = S.lastT - S.cty.troops; S.lastT = S.cty.troops;
+    if (lost < 0) { S.acc += lost * S.ks / S.wt; while (S.acc <= -1) { S.acc++; const ns = S.newS(S.sd.length + Math.floor(Math.random() * 99)); ns.y = h * (.47 + Math.random() * .43); S.sd.push(ns); } }   // quân tiếp viện ra trận
+    if (lost > 0) { S.acc += lost * S.ks / S.wt; while (S.acc >= 1) { S.acc--; const al = S.sd.filter(q => q.st !== 'dead'); if (!al.length) break; const v = al[Math.floor(Math.random() * al.length)]; v.hp = 0; v.st = 'dead'; v.dieT = t; Bt.fx.push({ k: 'blood', x: v.x, y: v.y, t0: t }); } }
+  }
+  if (!Bt.over && Bt.W && t - (Bt.rt || 0) > 1) { Bt.rt = t; for (const S of sides) if (!S.sd.some(q => q.st !== 'dead')) {   // hết lính: chỉ thua khi cũng hết vũ khí
+    const wr = Engine.warOf(Bt.W, Bt.cs[0].id, Bt.cs[1].id); if (!wr || Engine.routCheck(Bt.W, wr)) { Bt.over = S === Bt.A ? 'A' : 'B'; Bt.overT = t; } } }
   for (const S of [Bt.A, Bt.B]) { const L = S.sd.filter(q => q.st !== 'dead' && q.st !== 'sit'), R0 = 34 * sc;   // lính giãn cách nhau, không dồn thành đống một chỗ (một quả bom khỏi giết cả cụm)
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const p = L[i], q = L[j], dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || .01; if (d < R0) { const f = (R0 - d) / R0 * 110 * sc * dt, ux = dx / d, uy = dy / d; p.x += ux * f; p.y += uy * f; q.x -= ux * f; q.y -= uy * f; } }
     for (const q of L) q.y = Math.max(h * .45, Math.min(h * .93, q.y)); }   // chỉ đứng trên mặt đất phía dưới, không lên trời/đồi
@@ -119,7 +127,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
   for (const S of sides) {
     const E = S === Bt.A ? Bt.B : Bt.A, strength = S === Bt.A ? pa : pb;
     for (const s of S.sd) {
-      if (s.st === 'dead') { if (t - s.dieT > 14 && S.n > 0) { s.st = 'adv'; s.hp = 100; s.x = S.base + s.side * (.05 + Math.random() * .22) * w; s.y = h * (.47 + Math.random() * .43); s.cover = null; } continue; }
+      if (s.st === 'dead') continue;   // tử trận là mất hẳn, không hồi sinh
       if (s.st === 'sit') { s.heal += dt * (S.hosp ? 1 : .35); if (s.heal > 6) { s.hp = Math.min(100, s.hp + 45); s.st = 'adv'; s.heal = 0; } continue; }
       if (s.st === 'retreat') { const tx = S.hosp ? S.st.find(q => q.kind === 'hosp').x : S.base + s.side * .1 * w, ty = S.hosp ? S.st.find(q => q.kind === 'hosp').y : s.y; const dx = tx - s.x, dy = ty - s.y, d = Math.hypot(dx, dy); if (d < 8) { s.st = 'sit'; s.heal = 0; } else { const sp = 30 * sc * dt; s.x += dx / d * sp; s.y += dy / d * sp; } continue; }
       // tìm địch gần nhất còn sống
@@ -131,6 +139,12 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
         if (s.cover) { const tx = s.cover.x + (s.id % 2 ? 8 : -8), ty = s.cover.y + 5, d = Math.hypot(tx - s.x, ty - s.y); if (d > 4) { s.st = 'adv'; const sp = 40 * sc * dt; s.x += (tx - s.x) / d * sp; s.y += (ty - s.y) / d * sp; } else s.st = 'cover'; }
         else if (td > want) { s.st = 'adv'; const sp = 34 * sc * dt; s.x += dirx * sp; s.y += (tg.y - s.y) * .01; } else s.st = 'kneel';
         s.cd -= dt;
+        let bq = null, bd = 1e9; for (const q of E.st) { if (q.hp <= 0) continue; const d = Math.hypot(q.x - s.x, (q.y - s.y) * 1.6); if (d < bd) { bd = d; bq = q; } }
+        const useB = bq && bd < rangeMax && (td >= rangeMax || Math.random() < .3) && (s.st === 'cover' || s.st === 'kneel' || bd < want * 1.2);
+        if (s.cd <= 0 && useB && !(td < rangeMax && Math.random() < .6)) {   // bắn vào công trình địch
+          s.cd = 1.6 + Math.random() * 2.4; s.flash = t + .08; s.shoot = t + .3;
+          Bt.shots.push({ x0: s.x + s.side * 8, y0: s.y - 8, x1: bq.x + (Math.random() - .5) * bq.h * .5, y1: bq.y - bq.h * (.2 + Math.random() * .5), t0: t, dur: Math.max(.08, bd / 1100), tg: null, bld: bq, dmg: 3 + Math.random() * 5, from: S === Bt.A ? 0 : 1 });
+        } else
         if (s.cd <= 0 && td < rangeMax && (s.st === 'cover' || s.st === 'kneel' || td < want * 1.2)) {
           s.cd = 2.4 + Math.random() * 3; s.flash = t + .08; if (s.st === 'kneel' || s.st === 'cover') s.shoot = t + .3;
           const aim = Math.min(.9, .55 * (.8 + .4 * strength) * (s.st === 'kneel' || s.st === 'cover' ? 1.15 : .85)), dodge = tg.cover ? .35 : tg.st === 'adv' || tg.st === 'retreat' ? .22 : .12;   // lính được huấn luyện: ngắm chuẩn nhưng mục tiêu cũng biết né, nép sau lều
@@ -145,7 +159,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
     }
   }
   // đường đạn bay tới đích, trúng thì tiêu diệt hoặc làm bị thương
-  for (let i = Bt.shots.length - 1; i >= 0; i--) { const b = Bt.shots[i]; if (t - b.t0 >= b.dur) { if (b.tg && b.tg.st !== 'dead') { b.tg.hp -= b.dmg; b.tg.hurt = t; Bt.fx.push({ k: 'spark', x: b.x1, y: b.y1, t0: t }); btHit(Bt, b.tg, b.from === 0 ? Bt.B : Bt.A, b.from === 0 ? Bt.A : Bt.B, t); } else Bt.fx.push({ k: 'dust', x: b.x1, y: b.y1 + 8, t0: t }); Bt.shots.splice(i, 1); } }
+  for (let i = Bt.shots.length - 1; i >= 0; i--) { const b = Bt.shots[i]; if (t - b.t0 >= b.dur) { if (b.bld && b.bld.hp > 0) { b.bld.hp -= b.dmg; b.bld.hitT = t; Bt.fx.push({ k: 'spark', x: b.x1, y: b.y1, t0: t }); } else if (b.tg && b.tg.st !== 'dead') { b.tg.hp -= b.dmg; b.tg.hurt = t; Bt.fx.push({ k: 'spark', x: b.x1, y: b.y1, t0: t }); btHit(Bt, b.tg, b.from === 0 ? Bt.B : Bt.A, b.from === 0 ? Bt.A : Bt.B, t); } else Bt.fx.push({ k: 'dust', x: b.x1, y: b.y1 + 8, t0: t }); Bt.shots.splice(i, 1); } }
   Bt.fx = Bt.fx.filter(f => t - f.t0 < 1.2);
   // vũ khí hạng nặng: mỗi loại bắn đạn riêng bay theo đường cong, nổ to nhỏ theo sát thương
   const WPN = [['art', 'shell', 46, 3.4], ['tank', 'tankshell', 30, 2.6], ['msl', 'missile', 95, 6.5], ['jet', 'bomb', 62, 4.6], ['air', 'bomb', 48, 5.2], ['uav', 'laser', 26, 3.2]];
@@ -178,24 +192,28 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
     const R = Math.min(70 * sc, (10 + p.dmg * .55) * sc), E = p.side > 0 ? Bt.B : Bt.A, SELF = p.side > 0 ? Bt.A : Bt.B;
     Bt.fx.push({ k: 'blast', x: p.x1, y: p.y1, t0: t, R, big: p.dmg > 60 });
     if (p.dmg > 40) Bt.fx.push({ k: 'dust', x: p.x1, y: p.y1 + 10, t0: t });
-    for (const q of E.st) if (q.hp > 0 && Math.hypot(q.x - p.x1, (q.y - 10 - p.y1) * 1.4) < R * 1.4) q.hp -= p.dmg * .55 * (1 - Math.hypot(q.x - p.x1, q.y - p.y1) / (R * 2.2));
+    for (const q of E.st) if (q.hp > 0 && Math.hypot(q.x - p.x1, (q.y - 10 - p.y1) * 1.4) < R * 1.4) { q.hp -= p.dmg * .8 * (1 - Math.hypot(q.x - p.x1, q.y - p.y1) / (R * 2.2)); q.hitT = t; }
     for (const o of E.sd) { if (o.st === 'dead') continue; const d = Math.hypot(o.x - p.x1, (o.y - p.y1) * 1.5); if (d < R * 1.3) { o.hp -= p.dmg * (1 - d / (R * 1.3)) * 1.6; o.hurt = t; btHit(Bt, o, E, SELF, t); } }
   }
 }
 function btHit(Bt, tg, EN, SELF, t) {
   if (tg.st === 'dead') return;
-  if (tg.hp <= 0) { tg.st = 'dead'; tg.dieT = t; (tg.side > 0 ? Bt.kills[0]++ : Bt.kills[1]++); Bt.fx.push({ k: 'blood', x: tg.x, y: tg.y - 4, t0: t }); }
+  if (tg.hp <= 0) { const Sx = tg.side > 0 ? Bt.A : Bt.B; { const am = Math.min(Sx.cty.troops, Sx.wt / Sx.ks); Sx.cty.troops -= am; Sx.lastT -= am; } tg.st = 'dead'; tg.dieT = t; (tg.side > 0 ? Bt.kills[0]++ : Bt.kills[1]++); Bt.fx.push({ k: 'blood', x: tg.x, y: tg.y - 4, t0: t }); }
   else if (tg.hp < 45 && tg.st !== 'retreat') { tg.st = 'retreat'; tg.cover = false; }
 }
 
 function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, frontX, pa, pb) {
   const key = c.id + ':' + en.id; let Bt = BT[key];
   if (!Bt || Bt.w !== w || Bt.h !== h) Bt = BT[key] = btMake(key, w, h, sc, c, en, a, ea);
+  Bt.W = W;
   Bt.A.army = a; Bt.B.army = ea; if (!Bt.t0) Bt.t0 = t;
   btStep(Bt, Math.min(.05, dt), t, sc, frontX, pa, pb);
   // công trình hai bên
   const drawStruct = (S, flag) => {
     for (const q of S.st) {
+      if (q.hp <= 0 && !q.fell) { q.fell = t; for (let k = 0; k < 5; k++) Bt.fx.push({ k: 'blast', x: q.x + (Math.random() - .5) * q.h * .6, y: q.y - q.h * (.1 + Math.random() * .5), t0: t - k * .05, R: (26 + Math.random() * 22) * sc, big: true }); Bt.fx.push({ k: 'dust', x: q.x, y: q.y, t0: t }, { k: 'dust', x: q.x - 14, y: q.y + 4, t0: t }); q.deb = Array.from({ length: 9 }, () => ({ a: Math.random() * 6.28, v: 40 + Math.random() * 70, s: 2 + Math.random() * 3 })); }
+      if (q.fell && t - q.fell < 1.4) for (const d of q.deb) { const u = t - q.fell, dx = Math.cos(d.a) * d.v * u, dy = -Math.abs(Math.sin(d.a)) * d.v * u + 140 * u * u; ctx.fillStyle = '#5a4a3a'; ctx.fillRect(q.x + dx, Math.min(q.y, q.y - q.h * .4 + dy), d.s, d.s); }
+      if (q.hp > 0 && q.hp < 70) { const n = q.hp < 35 ? 3 : 2; for (let k = 0; k < n; k++) { const ph = (t * .7 + k / n + q.x * .01) % 1; ctx.fillStyle = `rgba(60,60,60,${.5 * (1 - ph)})`; ctx.beginPath(); ctx.arc(q.x + (k - 1) * 8 + Math.sin(ph * 6 + k) * 5, q.y - q.h * .6 - ph * 46 * sc, (4 + ph * 9) * sc, 0, 7); ctx.fill(); } }
       const modern = typeof MODERN !== 'undefined' && MODERN, k = q.k === 'house' && modern && BSPR.house2 ? 'house2' : q.k, im = BSPR[q.hp <= 0 ? 'ruin' : k];
       if (im) { const iw = im.naturalWidth * q.h / im.naturalHeight; ctx.drawImage(im, q.x - iw / 2, q.y - q.h + q.h * .1, iw, q.h); } else { ctx.fillStyle = q.hp <= 0 ? '#444' : '#8a7a5a'; ctx.fillRect(q.x - q.h * .35, q.y - q.h * .6, q.h * .7, q.h * .6); }
       if (q.hp > 0 && q.hp < 100) { ctx.fillStyle = '#0008'; ctx.fillRect(q.x - 14, q.y - q.h - 6, 28, 3); ctx.fillStyle = q.hp > 40 ? '#4fd1a1' : '#ff6b6b'; ctx.fillRect(q.x - 14, q.y - q.h - 6, 28 * q.hp / 100, 3); }
@@ -242,4 +260,6 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
   const ar = (S, i) => { const q = S.army || {}; return `✈ ${(q.jet || 0) + (q.air || 0)} máy bay (${Bt.st2[i].bomb} lượt ném bom, ${Bt.st2[i].down} bị bắn rơi) · 🚀 ${q.msl || 0} tên lửa (${Bt.st2[i].msl} đã phóng) · UAV ${q.uav || 0}`; };
   const la2 = ar(Bt.A, 0), lb2 = ar(Bt.B, 1); ctx.font = `${10 * sc}px "Segoe UI"`; ctx.textAlign = 'left'; ctx.strokeText(la2, 14, h - 24); ctx.fillText(la2, 14, h - 24); ctx.textAlign = 'right'; ctx.strokeText(lb2, w - 14, h - 24); ctx.fillText(lb2, w - 14, h - 24); ctx.font = `${11 * sc}px "Segoe UI"`; ctx.textAlign = 'left';
   ctx.strokeText(la, 14, h - 10); ctx.fillText(la, 14, h - 10); ctx.textAlign = 'right'; ctx.strokeText(lb, w - 14, h - 10); ctx.fillText(lb, w - 14, h - 10); ctx.textAlign = 'left';
+  if (Bt.over) { const lose = Bt.over === 'A' ? c.name : en.name, wn = Bt.over === 'A' ? en.name : c.name; ctx.save(); ctx.textAlign = 'center'; ctx.font = `800 ${26 * sc}px "Segoe UI"`; ctx.lineWidth = 5; ctx.strokeStyle = '#000c'; ctx.fillStyle = Bt.over === 'A' ? '#ff6b6b' : '#4fd1a1'; const m1 = Bt.over === 'A' ? `💀 ${lose} HẾT LÍNH, HẾT VŨ KHÍ — THUA TRẬN` : `🏆 ${wn} THẮNG — ${lose} hết lính và vũ khí`; ctx.strokeText(m1, w / 2, h * .3); ctx.fillText(m1, w / 2, h * .3); ctx.restore(); }
+  if (Bt.A.wt > 1 || Bt.B.wt > 1) { ctx.font = `${9 * sc}px "Segoe UI"`; ctx.fillStyle = '#fff9'; ctx.textAlign = 'center'; ctx.fillText(`1 hình = ${Math.round(Bt.A.wt)} quân (bên ta) / ${Math.round(Bt.B.wt)} (địch)`, w / 2, h - 38); ctx.textAlign = 'left'; }
 }

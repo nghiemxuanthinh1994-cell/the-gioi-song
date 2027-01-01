@@ -526,6 +526,14 @@ function declareWar(W, a, b) {
   return 'ok';
 }
 function updateWarCount(W) { W.countries.forEach(c => c.nw = 0); for (const w of W.wars) { W.countries[w.a].nw++; W.countries[w.b].nw++; } }
+// Hết lính và hết vũ khí là thua: bên nào không còn quân thì bị đối phương chiếm trọn; cả hai hết quân thì đình chiến
+function routCheck(W, w) {
+  if (!W.wars.includes(w)) return true;
+  const a = W.countries[w.a], b = W.countries[w.b], zA = a.troops < Math.max(1, (w.ta || 0) * .02) && armsPow(a) < 1, zB = b.troops < Math.max(1, (w.tb || 0) * .02) && armsPow(b) < 1;   // thua khi vừa hết lính vừa hết vũ khí
+  if (!zA && !zB) return false;
+  if (zA && zB) endWar(W, w, 'cả hai bên hết quân'); else if (zB) conquerAll(W, a, b); else conquerAll(W, b, a);
+  return true;
+}
 function endWar(W, w, why) {
   W.wars.splice(W.wars.indexOf(w), 1); updateWarCount(W);
   const a = W.countries[w.a], b = W.countries[w.b];
@@ -718,6 +726,7 @@ function warTick(W) {
     if (!W.wars.includes(w) || a.dead || b.dead) continue;
     w.score = Math.max(-2, Math.min(2, score * 1.2));
     const months = (W.day - w.start) / 30, ratio = power(a, false) / (power(a, false) + power(b, true) + 1e-9);
+    if (routCheck(W, w)) continue;
     const exA = a.troops < w.ta * 0.25, exB = b.troops < w.tb * 0.25;
     if (exB && !exA && a.troops > w.ta * .3) conquerAll(W, a, b);
     else if (exA && !exB && b.troops > w.tb * .3) conquerAll(W, b, a);
@@ -1723,7 +1732,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
-  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, blackMarket, buyGeneral, spinCard, takeCard, dropCard, spinCost, dismissGeneral, genMul, RARS, rarOf, kindShare, armyVs, warsOf, KIND_N, facOK, wNeed, arsCost, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
+  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, routCheck, blackMarket, buyGeneral, spinCard, takeCard, dropCard, spinCost, dismissGeneral, genMul, RARS, rarOf, kindShare, armyVs, warsOf, KIND_N, facOK, wNeed, arsCost, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
   vpPlan, vpPlans, vpCommand, navPow, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
