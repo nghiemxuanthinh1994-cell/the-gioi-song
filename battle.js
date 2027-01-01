@@ -89,7 +89,7 @@ function btSoldier(ctx, s, t, col, sc) {
 function btMake(key, w, h, sc, c, en, a, ea) {
   const mk = (cty, side, army) => {
     const T = cty.tot || {}, ranged = true,   // ai cũng cầm súng từ đầu
-      D0 = Math.max(1, Math.round((army.inf || 0) + (army.cav || 0))), n = Math.min(D0, 300), wt = D0 / n, ks = Math.max(.05, D0 / Math.max(1, cty.troops));   // số lính xuất chiến đúng quân số (quá 300 thì mỗi hình đại diện vài người)
+      D0 = Math.max(1, Math.round((army.inf || 0) + (army.cav || 0))), V = Math.max(16, Math.min(40, Math.round(w / 22))), n = Math.min(D0, V), wt = 1, ks = Math.max(.05, D0 / Math.max(1, cty.troops));   // mỗi hình là một người lính thật; chỉ hiện một nhóm ra trận, chết bớt thì lính dự bị ra thay
     const sd = [];
     const bx = side > 0 ? 0 : w, ax = side > 0 ? 1 : -1;
     // công trình mỗi bên: nhà ở, doanh trại, lều, bệnh viện quân y
@@ -105,19 +105,21 @@ function btMake(key, w, h, sc, c, en, a, ea) {
       return s;
     };
     for (let i = 0; i < n; i++) sd.push(newS(i));
-    return { side, T, ranged, st, tents, sd, n, newS, wt, ks, D0, cty, lastT: cty.troops, acc: 0, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
+    return { side, T, ranged, st, tents, sd, n, V, spT: 0, newS, wt, ks, D0, cty, lastT: cty.troops, acc: 0, hosp: (T.Mh || 0) > 0, base, army, nextArt: Math.random() * 3 };
   };
   return { key, w, h, A: mk(c, 1, a), B: mk(en, -1, ea), shots: [], proj: [], down: [], fx: [], t0: 0, kills: [0, 0], cs: [c, en], W: typeof CURWORLD !== 'undefined' ? CURWORLD : null, st2: [{ bomb: 0, msl: 0, down: 0 }, { bomb: 0, msl: 0, down: 0 }] };
 }
 
 function btStep(Bt, dt, t, sc, front, pa, pb) {
   const sides = [Bt.A, Bt.B], w = Bt.w, h = Bt.h;
-  for (const S of sides) {   // quân số ngoài đời thật giảm (do giao tranh tính theo ngày) thì lính trên trận cũng ngã xuống
-    const lost = S.lastT - S.cty.troops; S.lastT = S.cty.troops;
-    if (lost < 0) { S.acc += lost * S.ks / S.wt; while (S.acc <= -1) { S.acc++; const ns = S.newS(S.sd.length + Math.floor(Math.random() * 99)); ns.y = h * (.47 + Math.random() * .43); S.sd.push(ns); } }   // quân tiếp viện ra trận
-    if (lost > 0) { S.acc += lost * S.ks / S.wt; while (S.acc >= 1) { S.acc--; const al = S.sd.filter(q => q.st !== 'dead'); if (!al.length) break; const v = al[Math.floor(Math.random() * al.length)]; v.hp = 0; v.st = 'dead'; v.dieT = t; Bt.fx.push({ k: 'blood', x: v.x, y: v.y, t0: t }); } }
+  for (const S of sides) {   // quân số thật quyết định số lính: hiện một nhóm ra trận, chết bớt thì lính dự bị ra thay
+    const tot = Math.round(S.cty.troops * S.ks), al = S.sd.filter(q => q.st !== 'dead');
+    if (al.length > tot) { for (let k = al.length - tot; k > 0 && al.length; k--) { const v = al.splice(Math.floor(Math.random() * al.length), 1)[0]; v.hp = 0; v.st = 'dead'; v.dieT = t; Bt.fx.push({ k: 'blood', x: v.x, y: v.y, t0: t }); } }   // quân hao hụt ngoài chiến tuyến
+    else if (al.length < Math.min(S.V, tot) && t - S.spT > .9 + Math.random() * .8) { S.spT = t; const ns = S.newS(S.sd.length + Math.floor(Math.random() * 99)); ns.x = S.base + S.side * (.02 + Math.random() * .05) * w; ns.y = h * (.47 + Math.random() * .43); S.sd.push(ns); }   // lính dự bị ra trận từ doanh trại, từng người một
+    S.res = Math.max(0, tot - al.length);
+    for (let k = S.sd.length - 1; k >= 0; k--) if (S.sd[k].st === 'dead' && t - S.sd[k].dieT > 16) S.sd.splice(k, 1);   // dọn xác cũ
   }
-  if (!Bt.over && Bt.W && t - (Bt.rt || 0) > 1) { Bt.rt = t; for (const S of sides) if (!S.sd.some(q => q.st !== 'dead')) {   // hết lính: chỉ thua khi cũng hết vũ khí
+  if (!Bt.over && Bt.W && t - (Bt.rt || 0) > 1) { Bt.rt = t; for (const S of sides) if (!S.sd.some(q => q.st !== 'dead') && !(S.res > 0)) {   // hết lính: chỉ thua khi cũng hết vũ khí
     const wr = Engine.warOf(Bt.W, Bt.cs[0].id, Bt.cs[1].id); if (!wr || Engine.routCheck(Bt.W, wr)) { Bt.over = S === Bt.A ? 'A' : 'B'; Bt.overT = t; } } }
   for (const S of [Bt.A, Bt.B]) { const L = S.sd.filter(q => q.st !== 'dead' && q.st !== 'sit'), R0 = 34 * sc;   // lính giãn cách nhau, không dồn thành đống một chỗ (một quả bom khỏi giết cả cụm)
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const p = L[i], q = L[j], dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || .01; if (d < R0) { const f = (R0 - d) / R0 * 110 * sc * dt, ux = dx / d, uy = dy / d; p.x += ux * f; p.y += uy * f; q.x -= ux * f; q.y -= uy * f; } }
@@ -256,10 +258,9 @@ function drawBattleField(ctx, w, h, W, c, en, t, dt, sc, a, ea, flagA, flagB, fr
   const cnt = (S) => { let al = 0, wd = 0, dd = 0; for (const s of S.sd) { if (s.st === 'dead') dd++; else if (s.st === 'sit' || s.st === 'retreat') wd++; else al++; } return [al, wd, dd]; };
   const ca = cnt(Bt.A), cb = cnt(Bt.B);
   ctx.font = `${11 * sc}px "Segoe UI"`; ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000b'; ctx.lineWidth = 3;
-  const la = `Ta: ${ca[0]} chiến đấu · ${ca[1]} bị thương · ${Bt.kills[0]} tử trận`, lb = `${en.name}: ${cb[0]} chiến đấu · ${cb[1]} bị thương · ${Bt.kills[1]} tử trận`;
+  const la = `Ta: ${ca[0]} chiến đấu · ${ca[1]} bị thương · ${Bt.kills[0]} tử trận · ${Bt.A.res || 0} dự bị`, lb = `${en.name}: ${cb[0]} chiến đấu · ${cb[1]} bị thương · ${Bt.kills[1]} tử trận · ${Bt.B.res || 0} dự bị`;
   const ar = (S, i) => { const q = S.army || {}; return `✈ ${(q.jet || 0) + (q.air || 0)} máy bay (${Bt.st2[i].bomb} lượt ném bom, ${Bt.st2[i].down} bị bắn rơi) · 🚀 ${q.msl || 0} tên lửa (${Bt.st2[i].msl} đã phóng) · UAV ${q.uav || 0}`; };
   const la2 = ar(Bt.A, 0), lb2 = ar(Bt.B, 1); ctx.font = `${10 * sc}px "Segoe UI"`; ctx.textAlign = 'left'; ctx.strokeText(la2, 14, h - 24); ctx.fillText(la2, 14, h - 24); ctx.textAlign = 'right'; ctx.strokeText(lb2, w - 14, h - 24); ctx.fillText(lb2, w - 14, h - 24); ctx.font = `${11 * sc}px "Segoe UI"`; ctx.textAlign = 'left';
   ctx.strokeText(la, 14, h - 10); ctx.fillText(la, 14, h - 10); ctx.textAlign = 'right'; ctx.strokeText(lb, w - 14, h - 10); ctx.fillText(lb, w - 14, h - 10); ctx.textAlign = 'left';
   if (Bt.over) { const lose = Bt.over === 'A' ? c.name : en.name, wn = Bt.over === 'A' ? en.name : c.name; ctx.save(); ctx.textAlign = 'center'; ctx.font = `800 ${26 * sc}px "Segoe UI"`; ctx.lineWidth = 5; ctx.strokeStyle = '#000c'; ctx.fillStyle = Bt.over === 'A' ? '#ff6b6b' : '#4fd1a1'; const m1 = Bt.over === 'A' ? `💀 ${lose} HẾT LÍNH, HẾT VŨ KHÍ — THUA TRẬN` : `🏆 ${wn} THẮNG — ${lose} hết lính và vũ khí`; ctx.strokeText(m1, w / 2, h * .3); ctx.fillText(m1, w / 2, h * .3); ctx.restore(); }
-  if (Bt.A.wt > 1 || Bt.B.wt > 1) { ctx.font = `${9 * sc}px "Segoe UI"`; ctx.fillStyle = '#fff9'; ctx.textAlign = 'center'; ctx.fillText(`1 hình = ${Math.round(Bt.A.wt)} quân (bên ta) / ${Math.round(Bt.B.wt)} (địch)`, w / 2, h - 38); ctx.textAlign = 'left'; }
 }
