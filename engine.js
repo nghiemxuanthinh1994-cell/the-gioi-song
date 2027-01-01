@@ -430,9 +430,9 @@ function stepCountry(W, c) {
         if (m.fund >= cost) { m.fund -= cost; startBuild(W, c, bc, bt, true, PD[m.prio]); m.note = `Khởi công ${B[bt].n} tại ${bc.name}`; }
       }
     }
-    if (key === 'quocphong') {
+    if (key === 'quocphong') {   // người chơi phải tự tuyển thêm quân, ngân sách không tự bổ sung lính
       const tcap = (P * 0.03 + T.Ba * 15) * (c.draft == null ? 1 : c.draft), tc = 5 * (1 - eff(c, 'troopCost'));
-      if (c.troops < tcap && m.fund >= tc * 4) { const n = Math.min(m.fund / tc, tcap - c.troops, 20); c.troops += n; m.fund -= n * tc; }
+      if (c.troops < tcap && m.fund >= tc * 4 && !(isP(W, c) && !c.auto)) { const n = Math.min(m.fund / tc, tcap - c.troops, 20); c.troops += n; m.fund -= n * tc; }
       else if (c.troops > tcap) c.troops -= (c.troops - tcap) * (c.draft != null && c.draft < 1 ? 0.04 : 0.01);
     } else if (key === 'khoahoc') {
       if (m.fund >= 10) { const sp = Math.min(m.fund, 20); c.tech.prog += sp * 1.0 * me * botM(W, c).rd; m.fund -= sp; }
@@ -542,18 +542,13 @@ function endWar(W, w, why) {
 }
 // Giá trị công trình của một thành phố (để tính thiệt hại và tiền sửa chữa)
 const cityValue = t => { let v = 0; for (const k of BKEYS) v += (t.b[k] || 0) * B[k].cost; return v; };
+// Tài nguyên bị tiêu diệt hoặc phá hủy là mất hẳn, không có sửa chữa: muốn có lại phải xây mới / tuyển mới / chế tạo mới.
+// Chỉ có tê liệt kinh tế của thành phố là dịu dần theo thời gian (dân tự xoay xở), công trình đã sập thì vẫn mất.
 function repairMonth(W) {
   for (const c of W.countries) {
-    if (c.dead) continue; let owed = 0, paid = 0, broken = 0;
-    for (const t of (W.byC[c.id] || [])) {
-      if (!(t.dmg > 0)) continue;
-      const want = Math.min(t.dmg, Math.max(40, t.dmg * .4));
-      if (c.treasury >= want) { c.treasury -= want; t.dmg -= want; paid += want; if (t.para > 0) t.para = Math.max(0, t.para * .6 - .02); }
-      else { for (const k of BKEYS) t.b[k] = Math.floor((t.b[k] || 0) * .99); broken++; }
-      owed += t.dmg; if (t.dmg < 1) t.dmg = 0;
-    }
-    c.repairOwed = owed;
-    if (paid > 0 && isP(W, c)) logEv(W, `🔧 ${c.name} chi ${Math.round(paid)} sửa chữa công trình hư hỏng vì chiến tranh${owed > 1 ? ', còn nợ ' + Math.round(owed) : ''}${broken ? ` (${broken} thành phố thiếu tiền nên công trình xuống cấp)` : ''}.`, c.id, true);
+    if (c.dead) continue;
+    for (const t of (W.byC[c.id] || [])) if (t.para > 0) t.para = Math.max(0, t.para * .96 - .004);
+    c.repairOwed = 0;
   }
 }
 function conquerAll(W, a, b) {
@@ -709,7 +704,7 @@ function warTick(W) {
       const comX = cX, comY = cY + gY;
       const lX = Math.min(X.troops * .5, comX * (.015 + .05 * (1 - r)) * sx.loss * (.7 + R(W) * .6)), lY = Math.min(Y.troops * .5, comY * (.015 + .05 * r) * sy.loss * (.7 + R(W) * .6));
       const hX = Math.min(.55, .12 * ((X.tot && X.tot.Mh) || 0)) * lX, hY = Math.min(.55, .12 * ((Y.tot && Y.tot.Mh) || 0)) * lY;   // bệnh viện quân y cứu thương binh
-      X.troops = Math.max(0, X.troops - lX + hX); Y.troops = Math.max(0, Y.troops - lY + hY); w.loss[kx].tr += lX - hX; w.loss[ky].tr += lY - hY;
+      X.troops = Math.max(0, X.troops - lX + hX); Y.troops = Math.max(0, Y.troops - lY + hY); w.loss[kx].tr += lX - hX; w.loss[ky].tr += lY - hY; casualty(W, X, lX - hX); casualty(W, Y, lY - hY);
       for (const [c, l] of [[X, lX], [Y, lY]]) { const cs = W.byC[c.id] || [], P0 = c.tot ? c.tot.P : 1; for (const tt of cs) tt.pop = Math.max(5, tt.pop - l * .35 * tt.pop / P0); }
       const wlX = weaponLoss(W, X, aX / nX, .012 + .035 * (1 - r), sx.loss, w.loss[kx]), wlY = weaponLoss(W, Y, aY / nX, .012 + .035 * r, sy.loss, w.loss[ky]);
       f.prog = Math.max(-.3, f.prog + (r - .5) * .9); f.r = r; f.lx = lX; f.ly = lY;
@@ -1207,6 +1202,23 @@ function addCrew(W, c, t, qi) {
   if ((q.crew || 0) >= 4) return 'Đã đủ 4 đội nhân công.'; const left = q.fin - W.day; if (left <= 1) return 'Sắp xong rồi.';
   const cost = crewCost(t, q); if (c.treasury < cost) return `Ngân khố không đủ ${cost}.`;
   c.treasury -= cost; q.crew = (q.crew || 0) + 1; q.fin = W.day + Math.max(1, Math.ceil(left * .75)); return 'ok';
+}
+// Tử trận là mất hẳn; quân mất càng nhiều thì doanh trại càng bị phá theo tỉ lệ
+function casualty(W, c, n) {
+  if (!c.tot || !(n > 0)) return; const before = c.troops + n;
+  c.baAcc = (c.baAcc || 0) + (c.tot.Ba || 0) * .7 * n / Math.max(1, before);
+  let hit = 0; while (c.baAcc >= 1) {
+    const t = (W.byC[c.id] || []).filter(x => (x.b.barracks || 0) > 0).sort((p, q) => q.b.barracks - p.b.barracks)[0];
+    if (!t) { c.baAcc = 0; break; } t.b.barracks--; c.baAcc--; hit++;
+  }
+  if (hit) { rebuild(W); W.mapDirty = true; logEv(W, `🏚️ ${c.name} mất ${hit} doanh trại vì tổn thất quân lính.`, c.id, isP(W, c)); }
+}
+// Tuyển thêm quân: trả tiền từng người, không vượt trần quân số (trần phụ thuộc số doanh trại)
+function recruit(W, c, n) {
+  const T = c.tot, tcap = (T.P * 0.03 + T.Ba * 15) * (c.draft == null ? 1 : c.draft), tc = 5 * (1 - eff(c, 'troopCost')) * 1.5;
+  if (c.troops >= tcap) return 'Quân số đã chạm trần. Hãy xây thêm doanh trại hoặc tăng mức nuôi quân.';
+  n = Math.floor(Math.min(n, tcap - c.troops, c.treasury / tc)); if (n < 1) return 'Ngân khố không đủ để tuyển.';
+  c.troops += n; c.treasury -= n * tc; logEv(W, `🪖 ${c.name} tuyển thêm ${n} quân (chi ${Math.round(n * tc)}).`, c.id, isP(W, c)); return 'ok';
 }
 // Tổng động viên: trả giá gấp 4, tuyển ngay tới 20% trần quân (nghỉ 30 ngày)
 function mobilize(W, c) {
@@ -1732,7 +1744,7 @@ function stepProbe(W, c) { // tính lại tot/r mà không đổi trạng thái 
 
 const api = {
   GW, GH, SEA, B, BKEYS, PRIV, MINS, MKEYS, TECHS, TECH, GOODS, GNAME, PRICE, CONT,
-  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, routCheck, blackMarket, buyGeneral, spinCard, takeCard, dropCard, spinCost, dismissGeneral, genMul, RARS, rarOf, kindShare, armyVs, warsOf, KIND_N, facOK, wNeed, arsCost, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
+  newWorld, stepDay, begin, LEVELS, botM, cityStrike, STRIKE, routCheck, casualty, recruit, blackMarket, buyGeneral, spinCard, takeCard, dropCard, spinCost, dismissGeneral, genMul, RARS, rarOf, kindShare, armyVs, warsOf, KIND_N, facOK, wNeed, arsCost, save, load, eff, power, maxPartners, partners, atWar, target, need, bcost, hcap,
   vpPlan, vpPlans, vpCommand, navPow, STRAT, stratOf, garrison, warOf, fieldShare, designSecret, secBudget, secStats, regSecret, vpMarket, VPEP, hireVP, fireVP, vpRec, VPALT, setW: w => { CURW = w; }, priceIdx, buildCost, KEYB, jobList, addCrew, crewCost, mobilize, mobPreview, quote, worldEvents, bidWC, wcReq, wcOK, siteFor, intelOk, ecoOk, vagueMil, spy, SPY_COST, orderBuildNow, setBudget, answerSug, decree, vpOf, vpAdvise, doAdvice, ADV_TOPICS, army, setDraft, godPower, WEAPONS, WP, DESIGNS, startRD, orderProd, testWeapon, strike, interceptP, hasStrat, armsPow, unitCost, A: A, canFound, foundCity, signTrade, tradeBrief, cancelTrade, declareWar, proposePeace, gift, orderBuild, setResearch, calcFx, logEv, bestMission, borderCities,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;

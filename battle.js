@@ -201,7 +201,7 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
 }
 function btHit(Bt, tg, EN, SELF, t) {
   if (tg.st === 'dead') return;
-  if (tg.hp <= 0) { const Sx = tg.side > 0 ? Bt.A : Bt.B; { const am = Math.min(Sx.cty.troops, Sx.wt / Sx.ks); Sx.cty.troops -= am; Sx.lastT -= am; } tg.st = 'dead'; tg.dieT = t; (tg.side > 0 ? Bt.kills[0]++ : Bt.kills[1]++); Bt.fx.push({ k: 'blood', x: tg.x, y: tg.y - 4, t0: t }); }
+  if (tg.hp <= 0) { const Sx = tg.side > 0 ? Bt.A : Bt.B; { const am = Math.min(Sx.cty.troops, Sx.wt / Sx.ks); Sx.cty.troops -= am; Sx.lastT -= am; if (Bt.W) Engine.casualty(Bt.W, Sx.cty, am); } tg.st = 'dead'; tg.dieT = t; (tg.side > 0 ? Bt.kills[0]++ : Bt.kills[1]++); Bt.fx.push({ k: 'blood', x: tg.x, y: tg.y - 4, t0: t }); }
   else if (tg.hp < 45 && tg.st !== 'retreat') { tg.st = 'retreat'; tg.cover = false; }
 }
 
