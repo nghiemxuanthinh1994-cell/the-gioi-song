@@ -4,7 +4,7 @@
    (lùi về ngồi dưỡng thương, có bệnh viện quân y thì hồi phục nhanh rồi quay lại). Xe, pháo, máy bay bắn phá công trình. */
 const BT = {};
 const LS = {}; if (typeof Image !== 'undefined') for (const n of ['ls-chay', 'ls-ban', 'ls-quy', 'ls-thuong', 'ls-chet', 'leu', 'leu-chihuy', 'y-te', 'ls-sung-1', 'ls-sung-2', 'ls-sung-3', 'ls-sung-4', 'ls-gay-1', 'ls-gay-2', 'ls-gay-3', 'ls-gay-4']) { const im = new Image(); im.onload = () => { LS[n] = im; }; im.src = 'sprites/' + n + '.png?v=1'; }
-const LSW = { 'ls-chay': 26, 'ls-ban': 32, 'ls-quy': 33, 'ls-thuong': 31, 'ls-chet': 37 };   // bề rộng vẽ (điểm ảnh) để các tư thế cùng tỉ lệ
+const LSW = { 'ls-chay': 26, 'ls-sung-2': 30, 'ls-ban': 32, 'ls-quy': 33, 'ls-thuong': 31, 'ls-chet': 37 };   // bề rộng vẽ (điểm ảnh) để các tư thế cùng tỉ lệ
 // nền đất chiến trường: đất bùn, cỏ úa, hố bom, vết bánh xe — vẽ một lần rồi dùng lại
 let GROUND = null;
 function btGround(ctx, w, h, sc, peace) {
@@ -31,7 +31,7 @@ function btPx(ctx, x, y, col, w, h) { ctx.fillStyle = col; ctx.fillRect(Math.rou
 
 // vẽ một người lính bằng điểm ảnh; s.st: adv/fight/shoot/kneel/cover/retreat/sit/dead
 function btSoldier(ctx, s, t, col, sc) {
-  const key = s.st === 'dead' ? 'ls-chet' : s.st === 'sit' ? 'ls-thuong' : (s.st === 'kneel' || s.st === 'cover') && s.rng ? 'ls-quy' : s.rng && s.flash + .5 > t && s.st !== 'retreat' ? 'ls-ban' : 'ls-chay', run = (key === 'ls-chay' || key === 'ls-ban') && (s.st === 'adv' || s.st === 'retreat' || s.st === 'fight') && LS['ls-sung-1'] && LS['ls-gay-1'], fk = run ? 'ls-' + (s.rng && s.st !== 'fight' ? 'sung' : 'gay') + '-' + (1 + Math.floor(t * 9 + s.seed * 4) % 4) : key, im = LS[fk];
+  const key = s.st === 'dead' ? 'ls-chet' : s.st === 'sit' ? 'ls-thuong' : (s.st === 'kneel' || s.st === 'cover') && s.rng ? 'ls-quy' : s.rng && s.flash + .5 > t && s.st !== 'retreat' ? 'ls-ban' : 'ls-sung-2', run = (key === 'ls-sung-2' || key === 'ls-ban') && (s.st === 'adv' || s.st === 'retreat' || s.st === 'fight') && LS['ls-sung-1'] && LS['ls-gay-1'], fk = run ? 'ls-' + 'sung' + '-' + (1 + Math.floor(t * 9 + s.seed * 4) % 4) : key, im = LS[fk];
   if (im) {
     const x = s.x, y = s.y, wd = run ? im.naturalWidth * 34 / im.naturalHeight : LSW[key], hg = im.naturalHeight * wd / im.naturalWidth, face = s.st === 'retreat' ? -s.side : s.side;
     let a = 1; if (s.st === 'dead') { a = Math.max(0, Math.min(1, 1 - (t - s.dieT - 9) / 5)); if (a <= 0) return; }
@@ -100,7 +100,7 @@ function btMake(key, w, h, sc, c, en, a, ea) {
     if ((T.Mh || 0) > 0) st.push({ k: 'milhosp', x: base + ax * .03 * w, y: h * .86, hp: 100, h: 62 * sc, kind: 'hosp' });
     const tents = []; for (let i = 0; i < 5; i++) tents.push({ big: i === 2, x: base + ax * (.24 + (i % 2) * .035) * w, y: h * (.52 + i * .075), hp: 100, taken: 0 });
     for (let i = 0; i < n; i++) {
-      const rg = ranged && (i % 5 !== 0 || n < 10), s = { id: i, side, x: base + ax * (.05 + Math.random() * .22) * w, y: h * (.47 + ((i + Math.random()) / n) * .43), hp: 100,   // xuất phát rải rộng, không dồn một chỗ
+      const rg = true, s = { id: i, side, x: base + ax * (.05 + Math.random() * .22) * w, y: h * (.47 + ((i + Math.random()) / n) * .43), hp: 100,   // xuất phát rải rộng, không dồn một chỗ
       st: 'adv', rng: rg, seed: Math.random(), skin: Math.random() < .5 ? '#f0c8a0' : '#c89468', hair: Math.random() < .5 ? '#2b1d12' : '#7a5230', cd: Math.random() * 2, cover: null, flash: 0, heal: 0, hurt: 0, dieT: 0, lastHit: 0 };
       sd.push(s);
     }
