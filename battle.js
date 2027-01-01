@@ -89,7 +89,7 @@ function btSoldier(ctx, s, t, col, sc) {
 function btMake(key, w, h, sc, c, en, a, ea) {
   const mk = (cty, side, army) => {
     const T = cty.tot || {}, ranged = true,   // ai cũng cầm súng từ đầu
-      D0 = Math.max(1, Math.round((army.inf || 0) + (army.cav || 0))), V = Math.max(16, Math.min(40, Math.round(w / 22))), n = Math.min(D0, V), wt = 1, ks = Math.max(.05, D0 / Math.max(1, cty.troops));   // mỗi hình là một người lính thật; chỉ hiện một nhóm ra trận, chết bớt thì lính dự bị ra thay
+      D0 = Math.max(1, Math.round((army.inf || 0) + (army.cav || 0))), V = 35, n = Math.min(D0, V), wt = 1, ks = Math.max(.05, D0 / Math.max(1, cty.troops));   // mỗi hình là một người lính thật; chỉ hiện một nhóm ra trận, chết bớt thì lính dự bị ra thay
     const sd = [];
     const bx = side > 0 ? 0 : w, ax = side > 0 ? 1 : -1;
     // công trình mỗi bên: nhà ở, doanh trại, lều, bệnh viện quân y
@@ -115,7 +115,8 @@ function btStep(Bt, dt, t, sc, front, pa, pb) {
   for (const S of sides) {   // quân số thật quyết định số lính: hiện một nhóm ra trận, chết bớt thì lính dự bị ra thay
     const tot = Math.round(S.cty.troops * S.ks), al = S.sd.filter(q => q.st !== 'dead');
     if (al.length > tot) { for (let k = al.length - tot; k > 0 && al.length; k--) { const v = al.splice(Math.floor(Math.random() * al.length), 1)[0]; v.hp = 0; v.st = 'dead'; v.dieT = t; Bt.fx.push({ k: 'blood', x: v.x, y: v.y, t0: t }); } }   // quân hao hụt ngoài chiến tuyến
-    else if (al.length < Math.min(S.V, tot) && t - S.spT > .9 + Math.random() * .8) { S.spT = t; const ns = S.newS(S.sd.length + Math.floor(Math.random() * 99)); ns.x = S.base + S.side * (.02 + Math.random() * .05) * w; ns.y = h * (.47 + Math.random() * .43); S.sd.push(ns); }   // lính dự bị ra trận từ doanh trại, từng người một
+    else if (al.length < Math.min(20, tot) && t - S.spT > 1.5) {   // còn dưới 20 người thì cả đợt lính dự bị ra cùng lúc cho đủ 35, không ra lẻ tẻ từng người
+      S.spT = t; const k = Math.min(S.V, tot) - al.length; for (let q = 0; q < k; q++) { const ns = S.newS(S.sd.length + q + Math.floor(Math.random() * 99)); ns.x = S.base + S.side * (.02 + Math.random() * .1) * w; ns.y = h * (.47 + ((q + Math.random()) / k) * .43); S.sd.push(ns); } }
     S.res = Math.max(0, tot - al.length);
     for (let k = S.sd.length - 1; k >= 0; k--) if (S.sd[k].st === 'dead' && t - S.sd[k].dieT > 16) S.sd.splice(k, 1);   // dọn xác cũ
   }
